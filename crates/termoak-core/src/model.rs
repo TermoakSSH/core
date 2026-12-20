@@ -1124,6 +1124,42 @@ pub struct ZerotierConfig {
     pub central_url: Option<String>,
 }
 
+impl ZerotierConfig {
+    /// Checks the ZeroTier network ID and optional Central / controller URL.
+    pub fn validate(&self) -> Result<()> {
+        let id = self.network_id.trim();
+        if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(CoreError::Invalid(
+                "a ZeroTier network id has 16 hexadecimal digits".into(),
+            ));
+        }
+        if let Some(url) = self.central_url.as_deref().map(str::trim)
+            && !url.is_empty()
+        {
+            valid_control_url(url)?;
+        }
+        Ok(())
+    }
+}
+
+/// Checks the shape of a ZeroTier Central / controller API token: printable
+/// ASCII without spaces, at most 1024 characters. The token is never part of
+/// the error.
+pub fn validate_zerotier_api_token(token: &str) -> Result<()> {
+    let token = token.trim();
+    if token.len() > 1024 {
+        return Err(CoreError::Invalid(
+            "the ZeroTier API token is too long".into(),
+        ));
+    }
+    if token.chars().any(|c| !c.is_ascii_graphic()) {
+        return Err(CoreError::Invalid(
+            "the ZeroTier API token has spaces or characters that are not printable ASCII".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Private network (WireGuard, Tailscale/Headscale or ZeroTier) the server
 /// joins to reach hosts (`HostSettings::network_id`). Only the server uses
 /// it (through `termoak-netd`); the apps manage networks and connect over
@@ -1224,18 +1260,14 @@ impl Entity for Network {
                     ts.validate()?;
                 }
             }
-            NetworkKind::Zerotier => {
-                let id = self
-                    .zerotier
-                    .as_ref()
-                    .map(|z| z.network_id.trim())
-                    .unwrap_or("");
-                if id.len() != 16 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            NetworkKind::Zerotier => match &self.zerotier {
+                Some(zt) => zt.validate()?,
+                None => {
                     return Err(CoreError::Invalid(
                         "a ZeroTier network id has 16 hexadecimal digits".into(),
                     ));
                 }
-            }
+            },
             NetworkKind::Other(_) => {}
         }
         Ok(())
@@ -1246,6 +1278,11 @@ impl Entity for Network {
             && let Some(key) = secret.auth_key.as_deref()
         {
             validate_tailscale_auth_key(key)?;
+        }
+        if self.kind == NetworkKind::Zerotier
+            && let Some(token) = secret.api_token.as_deref()
+        {
+            validate_zerotier_api_token(token)?;
         }
         Ok(())
     }

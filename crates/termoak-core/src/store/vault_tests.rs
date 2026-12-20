@@ -1078,6 +1078,25 @@ fn network_validation_and_unknown_kinds() {
     zt.validate().unwrap();
     zt.zerotier.as_mut().unwrap().network_id = "nope".into();
     assert!(zt.validate().is_err());
+    // Valid and invalid ZeroTier central_url & api_token.
+    zt.zerotier.as_mut().unwrap().network_id = "8056c2e21c000001".into();
+    zt.zerotier.as_mut().unwrap().central_url = Some("https://zt.example.com/controller".into());
+    zt.validate().unwrap();
+    zt.zerotier.as_mut().unwrap().central_url = Some("ftp://zt.example.com".into());
+    assert!(zt.validate().is_err());
+    zt.zerotier.as_mut().unwrap().central_url = None;
+    zt.validate_secret(&NetworkSecret {
+        api_token: Some("zt-token-123".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(
+        zt.validate_secret(&NetworkSecret {
+            api_token: Some("bad token with spaces".into()),
+            ..Default::default()
+        })
+        .is_err()
+    );
     let ts: Network = serde_json::from_value(json!({
         "name": "tail", "kind": "Headscale",
         "tailscale": {"control_url": "ftp://x"}
