@@ -19,7 +19,6 @@ pub const CLOUD_PROVIDERS: &[&str] = &["hetzner", "digitalocean", "proxmox", "vu
 
 /// Public metadata of a saved cloud integration (never contains the token).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CloudIntegration {
     pub id: Id,
     pub vault_id: Id,
