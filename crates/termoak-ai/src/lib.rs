@@ -34,6 +34,7 @@ pub mod mcp_http;
 pub mod message;
 pub mod policy;
 pub mod pricing;
+pub mod profiles;
 pub mod provider;
 /// Secret redaction (moved to [`termoak_core::redact`] so the mobile
 /// library can use it without the AI engine; re-exported here).
@@ -53,6 +54,7 @@ pub use engine::{
 pub use error::AiError;
 pub use hosts::{GroupEntry, HostEntry, HostProvider, Inventory, VaultHosts};
 pub use policy::{CommandRisk, PermissionMode, RiskLevel, RiskReason};
+pub use profiles::{AiProfile, builtin_profiles, profile_by_id};
 pub use redact::redact;
 pub use runbook::{ExecutedStep, Runbook};
 pub use tools::{SessionAccess, SessionSummary, TerminalOutput};

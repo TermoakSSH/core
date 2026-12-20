@@ -236,6 +236,10 @@ pub struct CreateTask {
     /// starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_first: Option<bool>,
+    /// Optional built-in profile id (`security_audit`, `web_logs`, `docker_diag`,
+    /// `disk_cleanup`, `systemd_debug`) that injects domain guidance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -330,8 +334,10 @@ struct TaskContext {
     host_ids: Option<Vec<Id>>,
     #[serde(default)]
     session_id: Option<Id>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     group_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -793,7 +799,14 @@ impl AiEngine {
         self.check_limits(owner).await?;
         // Fails early if the user can use no provider (or has no credit left).
         self.plan_chain(owner, req.provider.as_deref()).await?;
-        let mode = req.mode.unwrap_or(self.config().default_mode);
+        let profile = req
+            .profile
+            .as_deref()
+            .and_then(crate::profiles::profile_by_id);
+        let mode = req
+            .mode
+            .or_else(|| profile.as_ref().map(crate::profiles::AiProfile::permission_mode))
+            .unwrap_or(self.config().default_mode);
         let title = req
             .title
             .clone()
@@ -804,6 +817,7 @@ impl AiEngine {
             host_ids: req.host_ids.clone(),
             session_id: req.session_id,
             effort: req.effort.clone(),
+            profile: profile.as_ref().map(|p| p.id.clone()),
             group_id: req.group_id,
             tag: req.tag.clone().filter(|t| !t.trim().is_empty()),
             plan_first: req.plan_first.unwrap_or(false),
@@ -1064,6 +1078,86 @@ impl AiEngine {
         self.get(owner, task_id, false).await
     }
 
+    /// Rewinds the last turn of a finished conversation back to the last user
+    /// message and re-runs it — optionally switching `provider` (`key` or
+    /// `key::model`; `Some("")` resets to default) and/or `effort`.
+    pub async fn retry_last_message(
+        self: &Arc<Self>,
+        owner: Id,
+        task_id: Id,
+        provider: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<TaskView, AiError> {
+        if self.live.lock().contains_key(&task_id) {
+            return Err(AiError::Invalid(
+                "the task is still running; wait for it to finish or cancel it".into(),
+            ));
+        }
+        self.check_limits(owner).await?;
+        let mut row = self.store.ai_task(owner, task_id).await?;
+        let next_provider = match provider {
+            Some(p) => {
+                let p = p.trim();
+                row.provider = p.to_string();
+                (!p.is_empty()).then_some(p)
+            }
+            None => Some(row.provider.as_str()).filter(|p| !p.is_empty()),
+        };
+        self.plan_chain(owner, next_provider).await?;
+        let mut ctx: TaskContext = serde_json::from_value(row.context.clone()).unwrap_or_default();
+        if let Some(e) = effort {
+            let e = e.trim();
+            ctx.effort = (!e.is_empty()).then(|| e.to_string());
+            row.context = serde_json::to_value(&ctx).unwrap_or_default();
+        }
+        if ctx.fan_out {
+            if ctx
+                .children
+                .iter()
+                .any(|c| self.live.lock().contains_key(&c.task_id))
+            {
+                return Err(AiError::Invalid(
+                    "a host of this task is still running; wait for it to finish or cancel it"
+                        .into(),
+                ));
+            }
+            for child in &ctx.children {
+                let Ok(mut crow) = self.store.ai_task(owner, child.task_id).await else {
+                    continue;
+                };
+                if provider.is_some() {
+                    crow.provider = row.provider.clone();
+                }
+                if effort.is_some() {
+                    let mut cctx: TaskContext =
+                        serde_json::from_value(crow.context.clone()).unwrap_or_default();
+                    cctx.effort = ctx.effort.clone();
+                    crow.context = serde_json::to_value(&cctx).unwrap_or_default();
+                }
+                self.rewind_and_queue(&mut crow).await?;
+            }
+        }
+        self.rewind_and_queue(&mut row).await?;
+        self.spawn(row);
+        self.get(owner, task_id, true).await
+    }
+
+    async fn rewind_and_queue(&self, row: &mut AiTaskRow) -> Result<(), AiError> {
+        let mut messages: Vec<Message> =
+            serde_json::from_value(row.messages.clone()).unwrap_or_default();
+        if !crate::message::rewind_to_last_user(&mut messages) {
+            return Err(AiError::Invalid("nothing to retry".into()));
+        }
+        row.messages = serde_json::to_value(&messages).unwrap_or_default();
+        row.status = TaskStatus::Queued.as_str().into();
+        row.result = None;
+        row.error = None;
+        row.finished_at = None;
+        row.updated_at = now_ms();
+        self.store.ai_update_task(row.clone()).await?;
+        Ok(())
+    }
+
     /// Adds the user's message to a task and marks it queued.
     async fn queue_message(&self, row: &mut AiTaskRow, text: &str) -> Result<(), AiError> {
         let mut messages: Vec<Message> =
@@ -1135,12 +1229,23 @@ impl AiEngine {
             .into_iter()
             .map(|m| m.content)
             .collect();
-        crate::agent::context_block(
+        let mut out = crate::agent::context_block(
             mode,
             hosts.as_deref(),
             ctx.session_id.map(|s| s.to_string()).as_deref(),
             &memories,
-        )
+        );
+        if let Some(profile) = ctx
+            .profile
+            .as_deref()
+            .and_then(crate::profiles::profile_by_id)
+        {
+            out.push_str(&format!(
+                "<context>\nProfile: {}\n{}\n</context>\n\n",
+                profile.label, profile.system_hint
+            ));
+        }
+        out
     }
 
     /// Registers a task as running (it can be cancelled and answer approvals).

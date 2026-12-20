@@ -70,6 +70,16 @@ impl Message {
         }
     }
 
+    /// True for a real user prompt message (not a tool-result carrier).
+    pub fn is_user_prompt(&self) -> bool {
+        match self {
+            Message::User { content } => content
+                .iter()
+                .any(|p| matches!(p, Part::Text { text } if !text.trim().is_empty())),
+            Message::Assistant { .. } => false,
+        }
+    }
+
     /// Concatenated visible text.
     pub fn text(&self) -> String {
         self.parts()
@@ -199,6 +209,18 @@ impl Usage {
     }
 }
 
+/// Rewinds a conversation to right after the last real user prompt, dropping
+/// the trailing assistant response and any tool calls/results from that turn
+/// so it can be retried (e.g. with a different AI provider or model).
+/// Returns `false` if there is no user prompt to retry.
+pub fn rewind_to_last_user(messages: &mut Vec<Message>) -> bool {
+    let Some(ix) = messages.iter().rposition(Message::is_user_prompt) else {
+        return false;
+    };
+    messages.truncate(ix + 1);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,5 +250,42 @@ mod tests {
         assert_eq!(back.tool_calls().len(), 1);
         assert!(back.native_for("anthropic::claude-opus-5").is_some());
         assert!(back.native_for("openai::x").is_none());
+    }
+
+    #[test]
+    fn rewinds_past_assistant_and_tool_results() {
+        let mut msgs = vec![
+            Message::user_text("first question"),
+            Message::Assistant {
+                content: vec![Part::Text { text: "first answer".into() }],
+                native: None,
+                provider: Some("gpt".into()),
+            },
+            Message::user_text("second question"),
+            Message::Assistant {
+                content: vec![Part::ToolCall {
+                    id: "c1".into(),
+                    name: "run_command".into(),
+                    input: serde_json::json!({"command": "df -h"}),
+                }],
+                native: None,
+                provider: Some("gpt".into()),
+            },
+            Message::User {
+                content: vec![Part::ToolResult {
+                    id: "c1".into(),
+                    content: "ok".into(),
+                    is_error: false,
+                }],
+            },
+            Message::Assistant {
+                content: vec![Part::Text { text: "second answer".into() }],
+                native: None,
+                provider: Some("gpt".into()),
+            },
+        ];
+        assert!(rewind_to_last_user(&mut msgs));
+        assert_eq!(msgs.len(), 3);
+        assert_eq!(msgs.last().unwrap().text(), "second question");
     }
 }
