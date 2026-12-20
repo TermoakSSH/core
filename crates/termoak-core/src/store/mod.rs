@@ -7,6 +7,7 @@
 mod ai;
 pub mod ai_keys;
 pub mod audit;
+pub mod cloud;
 pub mod e2ee;
 pub mod email_tokens;
 mod entities;
@@ -27,6 +28,7 @@ use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension};
 
 pub use ai::{AiApprovalRow, AiEventRow, AiTaskRow, AiUsageRow};
+pub use cloud::{CLOUD_PROVIDERS, CloudIntegration, CloudSecret, NewCloudIntegration};
 pub use entities::{
     ApplyReport, SyncRejection, SyncWarning, VaultChange, VaultChanges, keep_omitted_fields,
     references,
@@ -874,6 +876,27 @@ const MIGRATIONS: &[&str] = &[
     // (e.g. Ollama, LM Studio, self-hosted vLLM or corporate gateway).
     r#"
     ALTER TABLE user_ai_keys ADD COLUMN base_url TEXT;
+    "#,
+    // v16: cloud & Proxmox host discovery integrations (sealed API tokens).
+    r#"
+    CREATE TABLE cloud_integrations (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        vault_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        name TEXT NOT NULL,
+        endpoint TEXT,
+        default_user TEXT NOT NULL DEFAULT 'root',
+        tag_prefix TEXT,
+        token_sealed BLOB NOT NULL,
+        hint TEXT NOT NULL,
+        last_sync_at INTEGER,
+        last_count INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX cloud_integrations_owner ON cloud_integrations(owner_id);
     "#,
 ];
 

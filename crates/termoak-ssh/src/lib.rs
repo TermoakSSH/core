@@ -12,7 +12,9 @@ pub mod error;
 pub mod exec;
 pub mod forward;
 pub mod keys;
+pub mod monitor;
 pub mod net;
+pub mod ops;
 pub mod pool;
 pub mod probe;
 pub mod prompt;
@@ -29,7 +31,13 @@ pub use client::{ConnectOptions, Connection, ConnectionInfo};
 pub use error::{Result, SshError};
 pub use exec::{ExecOptions, ExecOutput};
 pub use forward::{ForwardHandle, ForwardSpec, ForwardStats};
+pub use monitor::{DiskUsage, HostMetrics, ProcessInfo, collect_metrics, parse_metrics};
 pub use net::{BoxedStream, DialRequest, Dialer, NetworkDialer};
+pub use ops::{
+    ContainerAction, DockerContainer, DockerSummary, OpsActionResult, OpsLogOutput, OpsSnapshot,
+    ServiceAction, SystemdSummary, SystemdUnit, docker_action, docker_logs, list_docker, list_ops,
+    list_systemd, systemd_action, systemd_logs, tail_file, valid_container_id, valid_unit_name,
+};
 pub use pool::ConnectionPool;
 pub use prompt::{AuthPrompter, NoPrompter};
 pub use sftp::{FileEntry, FileKind, Sftp};
