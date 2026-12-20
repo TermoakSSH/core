@@ -83,7 +83,26 @@ pub fn builtin_price(model: &str) -> Option<Price> {
             // Models served by OpenCode Go, at their vendors' list prices
             // (DeepSeek: peak hours) (list price, update when it changes).
             "deepseek-v4-flash" => openai(0.44, 1.32, 0.014),
+            "deepseek-chat" => openai(0.27, 1.10, 0.07),
+            "deepseek-reasoner" => openai(0.55, 2.19, 0.14),
             "kimi-k2.6" => openai(0.95, 4.0, 0.16),
+            // Google Gemini.
+            "gemini-2.5-pro" => openai(1.25, 10.0, 0.31),
+            "gemini-2.5-flash" => openai(0.30, 2.50, 0.075),
+            "gemini-2.5-flash-lite" => openai(0.10, 0.40, 0.025),
+            // Mistral.
+            "mistral-large-latest" => openai(2.0, 6.0, 0.2),
+            "codestral-latest" => openai(0.30, 0.90, 0.03),
+            "mistral-medium-latest" => openai(0.40, 2.0, 0.04),
+            "mistral-small-latest" => openai(0.10, 0.30, 0.01),
+            // Groq.
+            "llama-3.3-70b-versatile" => openai(0.59, 0.79, 0.06),
+            "gpt-oss-120b" => openai(0.15, 0.60, 0.015),
+            "qwen3-32b" => openai(0.29, 0.59, 0.03),
+            // xAI (Grok).
+            "grok-4" => openai(3.0, 15.0, 0.75),
+            "grok-3" => openai(3.0, 15.0, 0.75),
+            "grok-3-mini" => openai(0.30, 0.50, 0.075),
             _ => return None,
         })
     };

@@ -497,6 +497,7 @@ impl AiEngine {
                     OwnKey {
                         key: k.key,
                         model: k.model,
+                        base_url: k.base_url,
                     },
                 )
             })
@@ -573,10 +574,14 @@ impl AiEngine {
             if let Some(k) = own.get(&p.key) {
                 p.uses_own_key = true;
                 p.available = true;
+                p.hidden = false;
                 p.reason = None;
                 p.reason_code = None;
-                if k.model.is_some() {
-                    p.default_model = k.model.clone();
+                if let Some(m) = k.model.clone() {
+                    p.default_model = Some(m.clone());
+                    if !p.models.contains(&m) {
+                        p.models.insert(0, m);
+                    }
                 }
             } else if !access.allowed {
                 p.available = false;
@@ -590,6 +595,9 @@ impl AiEngine {
                 };
                 p.reason_code = Some(code.into());
                 p.reason = Some(reason.into());
+            } else if p.key == crate::access::CUSTOM_PROVIDER && !p.available {
+                // Unconfigured `custom` stays out of task pickers until the user sets an endpoint.
+                p.hidden = true;
             }
         }
         Ok(list)
@@ -638,6 +646,30 @@ impl AiEngine {
     /// Checks a user's own API key with a call that spends nothing.
     pub async fn check_own_key(&self, provider: &str, api_key: &str) -> Result<(), AiError> {
         self.registry.check_key(provider, api_key).await
+    }
+
+    /// Checks a user's own API key and optional custom base URL.
+    pub async fn check_own_key_with_url(
+        &self,
+        provider: &str,
+        api_key: &str,
+        base_url: Option<&str>,
+    ) -> Result<(), AiError> {
+        self.registry
+            .check_key_with_url(provider, api_key, base_url)
+            .await
+    }
+
+    /// Discovers chat models from a user-supplied provider/key/URL.
+    pub async fn discover_own_key_models(
+        &self,
+        provider: &str,
+        api_key: &str,
+        base_url: Option<&str>,
+    ) -> Result<Vec<String>, AiError> {
+        self.registry
+            .discover_models_for(provider, api_key, base_url)
+            .await
     }
 
     pub fn config(&self) -> &AiConfig {
@@ -953,6 +985,22 @@ impl AiEngine {
         task_id: Id,
         text: &str,
     ) -> Result<TaskView, AiError> {
+        self.send_message_with_options(owner, task_id, text, None, None)
+            .await
+    }
+
+    /// Continues a finished conversation with a new message, optionally
+    /// switching the task's `provider` (`key` or `key::model`; `Some("")`
+    /// resets to default) and/or `effort` (`low`, `medium`, `high`, `xhigh`,
+    /// `max`; `Some("")` resets to default) on the fly without losing context.
+    pub async fn send_message_with_options(
+        self: &Arc<Self>,
+        owner: Id,
+        task_id: Id,
+        text: &str,
+        provider: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<TaskView, AiError> {
         let text = text.trim();
         if text.is_empty() {
             return Err(AiError::Invalid("the message is empty".into()));
@@ -969,9 +1017,21 @@ impl AiEngine {
         }
         self.check_limits(owner).await?;
         let mut row = self.store.ai_task(owner, task_id).await?;
-        self.plan_chain(owner, Some(row.provider.as_str()).filter(|p| !p.is_empty()))
-            .await?;
-        let ctx: TaskContext = serde_json::from_value(row.context.clone()).unwrap_or_default();
+        let next_provider = match provider {
+            Some(p) => {
+                let p = p.trim();
+                row.provider = p.to_string();
+                (!p.is_empty()).then_some(p)
+            }
+            None => Some(row.provider.as_str()).filter(|p| !p.is_empty()),
+        };
+        self.plan_chain(owner, next_provider).await?;
+        let mut ctx: TaskContext = serde_json::from_value(row.context.clone()).unwrap_or_default();
+        if let Some(e) = effort {
+            let e = e.trim();
+            ctx.effort = (!e.is_empty()).then(|| e.to_string());
+            row.context = serde_json::to_value(&ctx).unwrap_or_default();
+        }
         if ctx.fan_out {
             if ctx
                 .children
@@ -987,6 +1047,15 @@ impl AiEngine {
                 let Ok(mut crow) = self.store.ai_task(owner, child.task_id).await else {
                     continue;
                 };
+                if provider.is_some() {
+                    crow.provider = row.provider.clone();
+                }
+                if effort.is_some() {
+                    let mut cctx: TaskContext =
+                        serde_json::from_value(crow.context.clone()).unwrap_or_default();
+                    cctx.effort = ctx.effort.clone();
+                    crow.context = serde_json::to_value(&cctx).unwrap_or_default();
+                }
                 self.queue_message(&mut crow, &text).await?;
             }
         }

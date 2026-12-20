@@ -42,7 +42,9 @@ pub mod runbook;
 pub mod sse;
 pub mod tools;
 
-pub use access::{AccessPolicy, ChainEntry, ChainSource, OWN_KEY_PROVIDERS, ServerAccess};
+pub use access::{
+    AccessPolicy, CUSTOM_PROVIDER, ChainEntry, ChainSource, OWN_KEY_PROVIDERS, ServerAccess,
+};
 pub use approval::{ApprovalDecision, ApprovalPreview};
 pub use config::{AiConfig, Driver, ProviderConfig};
 pub use engine::{

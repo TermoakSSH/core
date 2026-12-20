@@ -18,10 +18,13 @@ use crate::time::now_ms;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UserAiKey {
-    /// Provider key (`claude`, `gpt`, `openrouter`, `opencode-api`).
+    /// Provider key (`claude`, `gpt`, `gemini`, `deepseek`, `mistral`, `groq`, `xai`, `openrouter`, `opencode-api`, `custom`).
     pub provider: String,
     /// Model chosen by the user (`None` = the provider's default).
     pub model: Option<String>,
+    /// Custom base URL for OpenAI-compatible endpoints (`custom` provider).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
     /// Last 4 characters of the key, so the user can tell which one it is.
     pub hint: String,
     pub created_at: i64,
@@ -34,6 +37,7 @@ pub struct AiKeySecret {
     pub provider: String,
     pub key: Zeroizing<String>,
     pub model: Option<String>,
+    pub base_url: Option<String>,
 }
 
 impl std::fmt::Debug for AiKeySecret {
@@ -42,6 +46,7 @@ impl std::fmt::Debug for AiKeySecret {
             .field("provider", &self.provider)
             .field("key", &"***")
             .field("model", &self.model)
+            .field("base_url", &self.base_url)
             .finish()
     }
 }
@@ -56,16 +61,23 @@ pub fn key_hint(key: &str) -> String {
     chars[chars.len().saturating_sub(4)..].iter().collect()
 }
 
-type KeyRow = (String, Vec<u8>, Option<String>, i64, i64);
+type KeyRow = (String, Vec<u8>, Option<String>, Option<String>, i64, i64);
 
 fn read_rows(c: &rusqlite::Connection, user_id: Id, provider: Option<&str>) -> Result<Vec<KeyRow>> {
     let mut stmt = c.prepare(
-        "SELECT provider, secret, model, created_at, updated_at FROM user_ai_keys
+        "SELECT provider, secret, model, base_url, created_at, updated_at FROM user_ai_keys
          WHERE user_id = ?1 AND (?2 IS NULL OR provider = ?2) ORDER BY provider",
     )?;
     Ok(stmt
         .query_map(params![user_id.to_string(), provider], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -91,18 +103,32 @@ impl Store {
         api_key: &str,
         model: Option<&str>,
     ) -> Result<UserAiKey> {
+        self.set_user_ai_key_with_url(user_id, provider, api_key, model, None)
+            .await
+    }
+
+    /// Saves (or replaces) a user's key, model and optional custom base URL.
+    pub async fn set_user_ai_key_with_url(
+        &self,
+        user_id: Id,
+        provider: &str,
+        api_key: &str,
+        model: Option<&str>,
+        base_url: Option<&str>,
+    ) -> Result<UserAiKey> {
         let provider = provider.to_string();
         let api_key = Zeroizing::new(api_key.to_string());
         let model = model.map(str::to_string);
+        let base_url = base_url.map(str::to_string);
         self.call(move |c, key| {
             let sealed = key.seal(api_key.as_bytes(), &aad(user_id, &provider))?;
             let now = now_ms();
             c.execute(
-                "INSERT INTO user_ai_keys (user_id, provider, secret, model, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                "INSERT INTO user_ai_keys (user_id, provider, secret, model, base_url, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
                  ON CONFLICT(user_id, provider) DO UPDATE SET
-                     secret = excluded.secret, model = excluded.model, updated_at = excluded.updated_at",
-                params![user_id.to_string(), provider, sealed, model, now],
+                     secret = excluded.secret, model = excluded.model, base_url = excluded.base_url, updated_at = excluded.updated_at",
+                params![user_id.to_string(), provider, sealed, model, base_url, now],
             )?;
             let created_at: i64 = c.query_row(
                 "SELECT created_at FROM user_ai_keys WHERE user_id = ?1 AND provider = ?2",
@@ -113,6 +139,7 @@ impl Store {
                 hint: key_hint(&api_key),
                 provider,
                 model,
+                base_url,
                 created_at,
                 updated_at: now,
             })
@@ -128,25 +155,47 @@ impl Store {
         provider: &str,
         model: Option<&str>,
     ) -> Result<Option<UserAiKey>> {
+        self.set_user_ai_key_options(user_id, provider, model, None)
+            .await
+    }
+
+    /// Changes model and/or base_url of a saved key without changing the secret.
+    /// `base_url`: `None` keeps the existing URL, `Some(url)` updates it.
+    pub async fn set_user_ai_key_options(
+        &self,
+        user_id: Id,
+        provider: &str,
+        model: Option<&str>,
+        base_url: Option<Option<&str>>,
+    ) -> Result<Option<UserAiKey>> {
         let provider = provider.to_string();
         let model = model.map(str::to_string);
+        let base_url = base_url.map(|u| u.map(str::to_string));
         self.call(move |c, key| {
-            let changed = c.execute(
-                "UPDATE user_ai_keys SET model = ?3, updated_at = ?4
-                 WHERE user_id = ?1 AND provider = ?2",
-                params![user_id.to_string(), provider, model, now_ms()],
-            )?;
+            let changed = match &base_url {
+                Some(u) => c.execute(
+                    "UPDATE user_ai_keys SET model = ?3, base_url = ?4, updated_at = ?5
+                     WHERE user_id = ?1 AND provider = ?2",
+                    params![user_id.to_string(), provider, model, u, now_ms()],
+                )?,
+                None => c.execute(
+                    "UPDATE user_ai_keys SET model = ?3, updated_at = ?4
+                     WHERE user_id = ?1 AND provider = ?2",
+                    params![user_id.to_string(), provider, model, now_ms()],
+                )?,
+            };
             if changed == 0 {
                 return Ok(None);
             }
             read_rows(c, user_id, Some(&provider))?
                 .into_iter()
                 .next()
-                .map(|(provider, sealed, model, created_at, updated_at)| {
+                .map(|(provider, sealed, model, base_url, created_at, updated_at)| {
                     Ok(UserAiKey {
                         hint: key_hint(&open_key(key, user_id, &provider, &sealed)?),
                         provider,
                         model,
+                        base_url,
                         created_at,
                         updated_at,
                     })
@@ -161,11 +210,12 @@ impl Store {
         self.call(move |c, key| {
             read_rows(c, user_id, None)?
                 .into_iter()
-                .map(|(provider, sealed, model, created_at, updated_at)| {
+                .map(|(provider, sealed, model, base_url, created_at, updated_at)| {
                     let hint = key_hint(&open_key(key, user_id, &provider, &sealed)?);
                     Ok(UserAiKey {
                         provider,
                         model,
+                        base_url,
                         hint,
                         created_at,
                         updated_at,
@@ -182,12 +232,13 @@ impl Store {
         self.call(move |c, key| {
             Ok(read_rows(c, user_id, None)?
                 .into_iter()
-                .filter_map(|(provider, sealed, model, _, _)| {
+                .filter_map(|(provider, sealed, model, base_url, _, _)| {
                     match open_key(key, user_id, &provider, &sealed) {
                         Ok(k) => Some(AiKeySecret {
                             provider,
                             key: k,
                             model,
+                            base_url,
                         }),
                         Err(e) => {
                             tracing::warn!(user = %user_id, %provider, error = %e, "could not open an AI key");
@@ -209,11 +260,12 @@ impl Store {
         let provider = provider.to_string();
         self.call(move |c, key| {
             let row = read_rows(c, user_id, Some(&provider))?.into_iter().next();
-            row.map(|(provider, sealed, model, _, _)| {
+            row.map(|(provider, sealed, model, base_url, _, _)| {
                 Ok(AiKeySecret {
                     key: open_key(key, user_id, &provider, &sealed)?,
                     provider,
                     model,
+                    base_url,
                 })
             })
             .transpose()
@@ -380,5 +432,52 @@ mod tests {
     fn hints() {
         assert_eq!(key_hint("sk-abcdef"), "cdef");
         assert_eq!(key_hint("ab"), "ab");
+        assert_eq!(key_hint(""), "");
+    }
+
+    #[tokio::test]
+    async fn custom_provider_base_url_persists_and_updates() {
+        let store = test_store();
+        let user = store
+            .create_user("custom@example.com", "Custom", "long-password", false)
+            .await
+            .unwrap();
+        let saved = store
+            .set_user_ai_key_with_url(
+                user.id,
+                "custom",
+                "",
+                Some("llama3.2"),
+                Some("http://localhost:11434/v1"),
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved.base_url.as_deref(), Some("http://localhost:11434/v1"));
+        assert_eq!(saved.hint, "");
+
+        let updated = store
+            .set_user_ai_key_options(
+                user.id,
+                "custom",
+                Some("qwen2.5-coder"),
+                Some(Some("https://vllm.example.com/v1")),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.model.as_deref(), Some("qwen2.5-coder"));
+        assert_eq!(
+            updated.base_url.as_deref(),
+            Some("https://vllm.example.com/v1")
+        );
+        let secret = store
+            .user_ai_key_secret(user.id, "custom")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            secret.base_url.as_deref(),
+            Some("https://vllm.example.com/v1")
+        );
     }
 }

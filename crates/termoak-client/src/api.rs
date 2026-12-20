@@ -60,7 +60,8 @@ pub struct ServerLocale {
 /// never comes back from the server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AiKeyInfo {
-    /// `claude`, `gpt`, `openrouter` or `opencode-api`.
+    /// `claude`, `gpt`, `gemini`, `deepseek`, `mistral`, `groq`, `xai`,
+    /// `openrouter`, `opencode-api` or `custom`.
     pub provider: String,
     /// Display name of the provider.
     #[serde(default)]
@@ -68,6 +69,9 @@ pub struct AiKeyInfo {
     /// Model chosen for it (`None` = the provider's default).
     #[serde(default)]
     pub model: Option<String>,
+    /// Custom base URL for OpenAI-compatible endpoints (`custom` provider).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
     /// Last 4 characters of the key.
     #[serde(default)]
     pub hint: String,
@@ -100,6 +104,12 @@ pub struct AiKeyProvider {
     /// Suggested models (others can be typed).
     #[serde(default)]
     pub models: Vec<String>,
+    /// True for `custom` (OpenAI-compatible / Ollama): user must enter a base URL.
+    #[serde(default)]
+    pub requires_base_url: bool,
+    /// True when the endpoint may work without an API key (e.g. Ollama / LM Studio).
+    #[serde(default)]
+    pub key_optional: bool,
 }
 
 /// Your AI situation (`GET /api/v1/me/ai/access`).
@@ -984,11 +994,25 @@ impl ApiClient {
         key: Option<&str>,
         model: Option<&str>,
     ) -> Result<AiKeyInfo> {
+        self.set_ai_key_with_url(provider, key, model, None).await
+    }
+
+    /// Saves your own API key, model and optional custom base URL (`custom` provider).
+    pub async fn set_ai_key_with_url(
+        &self,
+        provider: &str,
+        key: Option<&str>,
+        model: Option<&str>,
+        base_url: Option<&str>,
+    ) -> Result<AiKeyInfo> {
         let provider = provider_segment(provider)?;
         let model = model.map(str::trim).filter(|m| !m.is_empty());
         let mut body = json!({"model": model});
         if let Some(key) = key {
             body["key"] = json!(key.trim());
+        }
+        if let Some(url) = base_url {
+            body["base_url"] = json!(url.trim());
         }
         self.put(&format!("/api/v1/me/ai/keys/{provider}"), &body)
             .await
@@ -1006,13 +1030,25 @@ impl ApiClient {
     /// Checks a key with its provider (a call that spends nothing): `key`, or
     /// the saved one if `None`.
     pub async fn test_ai_key(&self, provider: &str, key: Option<&str>) -> Result<AiKeyTest> {
+        self.test_ai_key_with_url(provider, key, None).await
+    }
+
+    /// Checks a key (and optional custom base URL) with its provider.
+    pub async fn test_ai_key_with_url(
+        &self,
+        provider: &str,
+        key: Option<&str>,
+        base_url: Option<&str>,
+    ) -> Result<AiKeyTest> {
         let provider = provider_segment(provider)?;
         let key = key.map(str::trim).filter(|k| !k.is_empty());
-        self.post(
-            &format!("/api/v1/me/ai/keys/{provider}/test"),
-            &json!({"key": key}),
-        )
-        .await
+        let base_url = base_url.map(str::trim).filter(|u| !u.is_empty());
+        let mut body = json!({"key": key});
+        if let Some(u) = base_url {
+            body["base_url"] = json!(u);
+        }
+        self.post(&format!("/api/v1/me/ai/keys/{provider}/test"), &body)
+            .await
     }
 
     /// Your AI situation: own keys, server AI, credit and this month's spending.

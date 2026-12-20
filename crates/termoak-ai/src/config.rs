@@ -181,6 +181,11 @@ pub struct AiConfig {
     /// Hide secrets (passwords, tokens, keys...) in tool results and
     /// terminal context before they go to the AI provider.
     pub redact_secrets: bool,
+    /// URL prefixes allowed for users' `custom` OpenAI-compatible AI
+    /// endpoints when on private addresses or plain `http://` (e.g.
+    /// `"http://127.0.0.1:11434/"` for a local Ollama on a self-hosted server).
+    /// Empty = public `https://` URLs only.
+    pub allowed_custom_urls: Vec<String>,
 }
 
 impl Default for AiConfig {
@@ -205,6 +210,7 @@ impl Default for AiConfig {
             fan_out_concurrency: 4,
             max_fan_out_hosts: 50,
             redact_secrets: true,
+            allowed_custom_urls: Vec::new(),
         }
     }
 }
@@ -271,6 +277,105 @@ pub fn builtin_providers() -> BTreeMap<String, ProviderConfig> {
             list_models: true,
             max_tokens: Some(32_000),
             effort: Some(env_or("OPENAI_EFFORT", "medium")),
+            ..Default::default()
+        },
+    );
+    m.insert(
+        "gemini".into(),
+        ProviderConfig {
+            driver: Driver::OpenaiChat,
+            label: Some("Google Gemini".into()),
+            base_url: Some(env_or(
+                "GEMINI_BASE_URL",
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+            )),
+            api_key_env: env_list(&["GEMINI_API_KEY", "GOOGLE_API_KEY"]),
+            model: Some(env_or("GEMINI_MODEL", "gemini-2.5-pro")),
+            models: vec![
+                "gemini-2.5-pro".into(),
+                "gemini-2.5-flash".into(),
+                "gemini-2.5-flash-lite".into(),
+            ],
+            list_models: true,
+            max_tokens: Some(32_000),
+            ..Default::default()
+        },
+    );
+    m.insert(
+        "deepseek".into(),
+        ProviderConfig {
+            driver: Driver::OpenaiChat,
+            label: Some("DeepSeek".into()),
+            base_url: Some(env_or("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")),
+            api_key_env: env_list(&["DEEPSEEK_API_KEY"]),
+            model: Some(env_or("DEEPSEEK_MODEL", "deepseek-chat")),
+            models: vec!["deepseek-chat".into(), "deepseek-reasoner".into()],
+            list_models: true,
+            max_tokens: Some(16_000),
+            ..Default::default()
+        },
+    );
+    m.insert(
+        "mistral".into(),
+        ProviderConfig {
+            driver: Driver::OpenaiChat,
+            label: Some("Mistral".into()),
+            base_url: Some(env_or("MISTRAL_BASE_URL", "https://api.mistral.ai/v1")),
+            api_key_env: env_list(&["MISTRAL_API_KEY"]),
+            model: Some(env_or("MISTRAL_MODEL", "mistral-large-latest")),
+            models: vec![
+                "mistral-large-latest".into(),
+                "codestral-latest".into(),
+                "mistral-medium-latest".into(),
+                "mistral-small-latest".into(),
+            ],
+            list_models: true,
+            max_tokens: Some(16_000),
+            ..Default::default()
+        },
+    );
+    m.insert(
+        "groq".into(),
+        ProviderConfig {
+            driver: Driver::OpenaiChat,
+            label: Some("Groq".into()),
+            base_url: Some(env_or("GROQ_BASE_URL", "https://api.groq.com/openai/v1")),
+            api_key_env: env_list(&["GROQ_API_KEY"]),
+            model: Some(env_or("GROQ_MODEL", "llama-3.3-70b-versatile")),
+            models: vec![
+                "llama-3.3-70b-versatile".into(),
+                "openai/gpt-oss-120b".into(),
+                "qwen/qwen3-32b".into(),
+            ],
+            list_models: true,
+            max_tokens: Some(16_000),
+            ..Default::default()
+        },
+    );
+    m.insert(
+        "xai".into(),
+        ProviderConfig {
+            driver: Driver::OpenaiChat,
+            label: Some("xAI (Grok)".into()),
+            base_url: Some(env_or("XAI_BASE_URL", "https://api.x.ai/v1")),
+            api_key_env: env_list(&["XAI_API_KEY"]),
+            model: Some(env_or("XAI_MODEL", "grok-4")),
+            models: vec!["grok-4".into(), "grok-3".into(), "grok-3-mini".into()],
+            list_models: true,
+            max_tokens: Some(16_000),
+            ..Default::default()
+        },
+    );
+    m.insert(
+        "custom".into(),
+        ProviderConfig {
+            driver: Driver::OpenaiChat,
+            label: Some("Custom (OpenAI-compatible / Ollama)".into()),
+            base_url: env_opt("CUSTOM_AI_BASE_URL"),
+            api_key_env: env_list(&["CUSTOM_AI_API_KEY"]),
+            model: env_opt("CUSTOM_AI_MODEL"),
+            list_models: true,
+            max_tokens: Some(16_000),
             ..Default::default()
         },
     );
@@ -425,5 +530,9 @@ mod tests {
         assert!(eff.contains_key("opencode-api"));
         assert_eq!(eff["openrouter"].driver, Driver::OpenaiChat);
         assert!(eff["openrouter"].model.is_some());
+        for key in ["gemini", "deepseek", "mistral", "groq", "xai", "custom"] {
+            assert!(eff.contains_key(key), "missing built-in provider {key}");
+            assert!(crate::access::OWN_KEY_PROVIDERS.contains(&key));
+        }
     }
 }

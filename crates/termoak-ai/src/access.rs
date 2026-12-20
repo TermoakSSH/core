@@ -20,9 +20,24 @@ use crate::config::split_spec;
 use crate::error::AiError;
 use crate::provider::Registry;
 
+/// Provider key for a user-supplied OpenAI-compatible endpoint (Ollama,
+/// LM Studio, vLLM, self-hosted gateway...).
+pub const CUSTOM_PROVIDER: &str = "custom";
+
 /// Providers that accept the user's own API key. CLI-based providers (Codex,
-/// local OpenCode) and the local one only run with the server's setup.
-pub const OWN_KEY_PROVIDERS: &[&str] = &["claude", "gpt", "openrouter", "opencode-api"];
+/// local OpenCode) and the server-only local one run with the server's setup.
+pub const OWN_KEY_PROVIDERS: &[&str] = &[
+    "claude",
+    "gpt",
+    "gemini",
+    "deepseek",
+    "mistral",
+    "groq",
+    "xai",
+    "openrouter",
+    "opencode-api",
+    CUSTOM_PROVIDER,
+];
 
 /// Access of a user to the server's own providers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +80,8 @@ pub struct OwnKey {
     pub key: Zeroizing<String>,
     /// Model chosen by the user (`None` = the provider's default).
     pub model: Option<String>,
+    /// Custom base URL for OpenAI-compatible endpoints (`custom` provider).
+    pub base_url: Option<String>,
 }
 
 /// One step of a provider chain.
@@ -74,6 +91,8 @@ pub struct ChainEntry {
     pub spec: String,
     /// The user's own API key; `None` = the server's provider.
     pub own_key: Option<Zeroizing<String>>,
+    /// Custom base URL override (`custom` provider).
+    pub base_url: Option<String>,
 }
 
 impl std::fmt::Debug for ChainEntry {
@@ -81,6 +100,7 @@ impl std::fmt::Debug for ChainEntry {
         f.debug_struct("ChainEntry")
             .field("spec", &self.spec)
             .field("own_key", &self.own_key.as_ref().map(|_| "***"))
+            .field("base_url", &self.base_url)
             .finish()
     }
 }
@@ -91,6 +111,7 @@ impl ChainEntry {
         Self {
             spec: spec.into(),
             own_key: None,
+            base_url: None,
         }
     }
 
@@ -99,14 +120,30 @@ impl ChainEntry {
         self.own_key.is_some()
     }
 
-    fn own(provider: &str, model: Option<String>, key: &Zeroizing<String>) -> Self {
+    /// Own key entry with an optional custom base URL (for desktop local chains too).
+    pub fn own_with_url(
+        provider: &str,
+        model: Option<String>,
+        key: &Zeroizing<String>,
+        base_url: Option<String>,
+    ) -> Self {
         Self {
             spec: match model {
                 Some(m) => format!("{provider}::{m}"),
                 None => provider.to_string(),
             },
             own_key: Some(key.clone()),
+            base_url,
         }
+    }
+
+    fn own(
+        provider: &str,
+        model: Option<String>,
+        key: &Zeroizing<String>,
+        base_url: Option<String>,
+    ) -> Self {
+        Self::own_with_url(provider, model, key, base_url)
     }
 }
 
@@ -166,7 +203,12 @@ pub fn build_chain(
         if let Some(k) = own.get(key.as_str()) {
             push(
                 &mut out,
-                ChainEntry::own(&key, model.or_else(|| k.model.clone()), &k.key),
+                ChainEntry::own(
+                    &key,
+                    model.or_else(|| k.model.clone()),
+                    &k.key,
+                    k.base_url.clone(),
+                ),
             );
         } else if access.allowed {
             // Same check as before per-user access existed.
@@ -189,7 +231,7 @@ pub fn build_chain(
         if let Some(k) = own.get(key.as_str()) {
             push(
                 &mut out,
-                ChainEntry::own(&key, k.model.clone().or(model), &k.key),
+                ChainEntry::own(&key, k.model.clone().or(model), &k.key, k.base_url.clone()),
             );
         }
     }
@@ -198,7 +240,10 @@ pub fn build_chain(
             .iter()
             .any(|e| e.is_own() && split_spec(&e.spec).0 == *key);
         if !listed {
-            push(&mut out, ChainEntry::own(key, k.model.clone(), &k.key));
+            push(
+                &mut out,
+                ChainEntry::own(key, k.model.clone(), &k.key, k.base_url.clone()),
+            );
         }
     }
 
@@ -276,6 +321,7 @@ mod tests {
                     OwnKey {
                         key: Zeroizing::new(format!("user-{p}")),
                         model: m.map(str::to_string),
+                        base_url: None,
                     },
                 )
             })
@@ -359,7 +405,7 @@ mod tests {
         assert!(matches!(err, AiError::NotConfigured(_)));
         let chain = build_chain(&r, None, &BTreeMap::new(), ServerAccess::UNRESTRICTED).unwrap();
         assert_eq!(specs(&chain), vec![("gpt".to_string(), false)]);
-        let own = ChainEntry::own("gpt", None, &Zeroizing::new("user-secret".into()));
+        let own = ChainEntry::own("gpt", None, &Zeroizing::new("user-secret".into()), None);
         assert!(!format!("{own:?}").contains("user-secret"));
     }
 }

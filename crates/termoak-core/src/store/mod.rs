@@ -870,6 +870,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX audit_sinks_team ON audit_sinks(team_id);
     "#,
+    // v15: optional custom OpenAI-compatible base URL on a user's own AI key
+    // (e.g. Ollama, LM Studio, self-hosted vLLM or corporate gateway).
+    r#"
+    ALTER TABLE user_ai_keys ADD COLUMN base_url TEXT;
+    "#,
 ];
 
 /// Schema version of the latest migration.

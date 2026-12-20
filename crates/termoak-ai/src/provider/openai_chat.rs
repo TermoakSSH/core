@@ -203,10 +203,12 @@ impl ChatProvider for OpenAiChat {
                 let mut r = self
                     .http
                     .post(&url)
-                    .bearer_auth(&self.api_key)
                     .header("accept", "text/event-stream")
                     .header("cache-control", "no-cache")
                     .json(&body);
+                if !self.api_key.is_empty() {
+                    r = r.bearer_auth(&self.api_key);
+                }
                 if self.opencode {
                     r = r.header("x-opencode-session", &session);
                 }

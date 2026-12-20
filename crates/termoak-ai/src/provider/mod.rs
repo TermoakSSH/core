@@ -304,7 +304,7 @@ impl Registry {
 
     /// Does the provider accept a user's own API key? Only the HTTP ones in
     /// [`OWN_KEY_PROVIDERS`](crate::access::OWN_KEY_PROVIDERS) that are
-    /// enabled and have a model.
+    /// enabled (and have a model, except `custom` where the user provides URL and model).
     pub fn own_key_supported(&self, key: &str) -> bool {
         crate::access::OWN_KEY_PROVIDERS.contains(&key)
             && self.providers.get(key).is_some_and(|cfg| {
@@ -313,7 +313,9 @@ impl Registry {
                         cfg.driver,
                         Driver::Anthropic | Driver::OpenaiResponses | Driver::OpenaiChat
                     )
-                    && (cfg.model.is_some() || !cfg.models.is_empty())
+                    && (key == crate::access::CUSTOM_PROVIDER
+                        || cfg.model.is_some()
+                        || !cfg.models.is_empty())
             })
     }
 
@@ -349,6 +351,24 @@ impl Registry {
         let mut cfg = self.providers[&key].clone();
         cfg.api_key = Some(own_key.to_string());
         cfg.api_key_env.clear();
+        if let Some(url) = entry
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        {
+            cfg.base_url = Some(url.trim_end_matches('/').to_string());
+        }
+        if cfg
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            return Err(AiError::NotConfigured(format!(
+                "{key}: no base URL configured"
+            )));
+        }
         self.build(&key, &cfg, model)
     }
 
@@ -479,18 +499,35 @@ impl Registry {
     /// Checks a user's own API key with a cheap call that spends nothing
     /// (listing models, or the provider's `key_check_path`).
     pub async fn check_key(&self, provider: &str, api_key: &str) -> Result<(), AiError> {
+        self.check_key_with_url(provider, api_key, None).await
+    }
+
+    /// Checks a user's own API key (and optional custom base URL) with a cheap call.
+    pub async fn check_key_with_url(
+        &self,
+        provider: &str,
+        api_key: &str,
+        base_url: Option<&str>,
+    ) -> Result<(), AiError> {
         if !self.own_key_supported(provider) {
             return Err(AiError::NotConfigured(format!(
                 "{provider}: does not accept your own API key"
             )));
         }
         let cfg = &self.providers[provider];
-        let base = cfg
-            .base_url
-            .clone()
+        let base = base_url
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string)
+            .or_else(|| cfg.base_url.clone())
             .unwrap_or_default()
             .trim_end_matches('/')
             .to_string();
+        if base.is_empty() {
+            return Err(AiError::NotConfigured(format!(
+                "{provider}: no base URL configured"
+            )));
+        }
         let mut req = match cfg.driver {
             Driver::Anthropic => self
                 .http
@@ -502,13 +539,16 @@ impl Registry {
                 ))
                 .header("x-api-key", api_key)
                 .header("anthropic-version", anthropic::API_VERSION),
-            _ => self
-                .http
-                .get(format!(
+            _ => {
+                let mut r = self.http.get(format!(
                     "{base}{}",
                     cfg.key_check_path.as_deref().unwrap_or("/models")
-                ))
-                .bearer_auth(api_key),
+                ));
+                if !api_key.is_empty() {
+                    r = r.bearer_auth(api_key);
+                }
+                r
+            }
         };
         for (k, v) in &cfg.headers {
             req = req.header(k, v);
@@ -522,6 +562,32 @@ impl Registry {
             Ok(())
         } else {
             Err(http_error(provider, resp).await)
+        }
+    }
+
+    /// Discovers chat models from a user-supplied OpenAI-compatible provider/key/URL.
+    pub async fn discover_models_for(
+        &self,
+        provider: &str,
+        api_key: &str,
+        base_url: Option<&str>,
+    ) -> Result<Vec<String>, AiError> {
+        if !self.own_key_supported(provider) {
+            return Err(AiError::NotConfigured(format!(
+                "{provider}: does not accept your own API key"
+            )));
+        }
+        let mut cfg = self.providers[provider].clone();
+        cfg.api_key = Some(api_key.to_string());
+        cfg.api_key_env.clear();
+        if let Some(url) = base_url.map(str::trim).filter(|u| !u.is_empty()) {
+            cfg.base_url = Some(url.trim_end_matches('/').to_string());
+        }
+        match cfg.driver {
+            Driver::OpenaiChat | Driver::OpenaiResponses => {
+                discover_openai_models(&self.http, &cfg).await
+            }
+            _ => Ok(static_models(&cfg)),
         }
     }
 }
@@ -556,16 +622,19 @@ async fn discover_openai_models(
 ) -> Result<Vec<String>, AiError> {
     let base = cfg.base_url.clone().unwrap_or_default();
     let key = cfg.resolve_key().unwrap_or_default();
-    let resp = http
+    let mut req = http
         .get(format!("{}/models", base.trim_end_matches('/')))
-        .bearer_auth(key)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| AiError::Network {
-            provider: "models".into(),
-            message: e.to_string(),
-        })?;
+        .timeout(Duration::from_secs(10));
+    if !key.is_empty() {
+        req = req.bearer_auth(key);
+    }
+    for (k, v) in &cfg.headers {
+        req = req.header(k, v);
+    }
+    let resp = req.send().await.map_err(|e| AiError::Network {
+        provider: "models".into(),
+        message: e.to_string(),
+    })?;
     let json: serde_json::Value = resp.json().await.map_err(|e| AiError::Protocol {
         provider: "models".into(),
         message: e.to_string(),
