@@ -34,9 +34,11 @@ pub use forward::{ForwardHandle, ForwardSpec, ForwardStats};
 pub use monitor::{DiskUsage, HostMetrics, ProcessInfo, collect_metrics, parse_metrics};
 pub use net::{BoxedStream, DialRequest, Dialer, NetworkDialer};
 pub use ops::{
-    ContainerAction, DockerContainer, DockerSummary, OpsActionResult, OpsLogOutput, OpsSnapshot,
-    ServiceAction, SystemdSummary, SystemdUnit, docker_action, docker_logs, list_docker, list_ops,
-    list_systemd, systemd_action, systemd_logs, tail_file, valid_container_id, valid_unit_name,
+    ContainerAction, CronJob, CronSummary, DockerContainer, DockerSummary, FirewallRule,
+    FirewallSummary, ListeningPort, OpsActionResult, OpsLogOutput, OpsSnapshot, PortsSummary,
+    ServiceAction, SystemdSummary, SystemdUnit, describe_cron_schedule, docker_action, docker_logs,
+    list_cron, list_docker, list_firewall, list_ops, list_ports, list_systemd, systemd_action,
+    systemd_logs, tail_file, valid_container_id, valid_unit_name,
 };
 pub use pool::ConnectionPool;
 pub use prompt::{AuthPrompter, NoPrompter};
