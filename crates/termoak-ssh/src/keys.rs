@@ -19,6 +19,9 @@ pub enum KeyType {
     EcdsaP256,
     EcdsaP384,
     EcdsaP521,
+    /// Post-quantum hybrid (ML-DSA-44 + Ed25519): only for servers with a
+    /// very recent OpenSSH.
+    MlDsa44Ed25519,
 }
 
 impl KeyType {
@@ -31,6 +34,7 @@ impl KeyType {
             "ecdsa" | "ecdsa_p256" | "p256" => KeyType::EcdsaP256,
             "ecdsa_p384" | "p384" => KeyType::EcdsaP384,
             "ecdsa_p521" | "p521" => KeyType::EcdsaP521,
+            "mldsa" | "mldsa44" | "ml_dsa44_ed25519" | "mldsa44_ed25519" => KeyType::MlDsa44Ed25519,
             _ => return None,
         })
     }
@@ -95,6 +99,9 @@ pub fn generate(kind: KeyType, comment: &str, passphrase: Option<&str>) -> Resul
             },
         )
         .map_err(key_err)?,
+        KeyType::MlDsa44Ed25519 => {
+            PrivateKey::random(&mut rng, Algorithm::MlDsa44Ed25519).map_err(key_err)?
+        }
         KeyType::Rsa2048 | KeyType::Rsa3072 | KeyType::Rsa4096 => {
             let bits = match kind {
                 KeyType::Rsa2048 => 2048,
@@ -241,6 +248,18 @@ mod tests {
         assert_eq!(imported.fingerprint, k.fingerprint);
         assert!(!imported.encrypted);
         decode_private(&k.private_openssh, None).unwrap();
+    }
+
+    #[test]
+    fn post_quantum_keys() {
+        let kind = KeyType::parse("mldsa44-ed25519").unwrap();
+        let k = generate(kind, "pq", Some("phrase")).unwrap();
+        assert_eq!(k.algorithm, "ssh-mldsa44-ed25519");
+        assert!(k.public_openssh.starts_with("ssh-mldsa44-ed25519 "));
+        let imported = import_private(&k.private_openssh, Some("phrase")).unwrap();
+        assert_eq!(imported.fingerprint, k.fingerprint);
+        decode_private(&k.private_openssh, None).unwrap_err();
+        decode_private(&k.private_openssh, Some("phrase")).unwrap();
     }
 
     #[test]

@@ -249,7 +249,7 @@ pub fn sign_proof(private_pem: &str, passphrase: Option<&str>, message: &str) ->
     let sig = key
         .sign(PROOF_NAMESPACE, HashAlg::Sha512, message.as_bytes())
         .map_err(err)?;
-    Ok(sig.to_pem(LineEnding::LF).map_err(err)?)
+    sig.to_pem(LineEnding::LF).map_err(err)
 }
 
 /// Checks a proof made by `key` over `message`.

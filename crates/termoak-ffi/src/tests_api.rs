@@ -950,7 +950,12 @@ fn test_host_unlocked_sends_the_credentials() {
     h.account_id = Some(account.clone());
     h.settings.username = Some("qa".into());
     let saved = core
-        .save_host(h, SecretChange::Set { value: "s3cr3t".into() })
+        .save_host(
+            h,
+            SecretChange::Set {
+                value: "s3cr3t".into(),
+            },
+        )
         .unwrap();
     let acc = core.account(account).unwrap();
     let answer = block_on(acc.test_host_unlocked(saved.id.clone(), true)).unwrap();

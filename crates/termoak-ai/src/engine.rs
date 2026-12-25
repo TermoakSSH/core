@@ -85,6 +85,7 @@ impl TaskStatus {
 /// Task events (live text events are not persisted).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)] // Approvals are rare next to the text events.
 pub enum TaskEvent {
     Status {
         status: TaskStatus,
@@ -286,6 +287,9 @@ pub struct TaskView {
     pub mode: PermissionMode,
     pub provider: String,
     pub used_provider: Option<String>,
+    /// Reasoning effort chosen for the conversation (since 0.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     pub host_ids: Option<Vec<Id>>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -431,6 +435,20 @@ impl AiEngine {
         Self::with_hosts(store, hosts, sessions, config).await
     }
 
+    /// Like [`new`](Self::new), for a server: endpoints typed by users are
+    /// only called through `user_http` (public addresses, no redirects).
+    pub async fn for_server(
+        store: Store,
+        pool: Arc<ConnectionPool>,
+        sessions: Option<Arc<dyn SessionAccess>>,
+        config: AiConfig,
+        user_http: reqwest::Client,
+    ) -> Result<Arc<Self>, AiError> {
+        let hosts = Arc::new(crate::hosts::VaultHosts::new(store.clone(), pool));
+        let registry = Registry::new(config).with_user_http(user_http);
+        Self::build(store, hosts, sessions, registry).await
+    }
+
     /// The engine with the hosts of a [`HostProvider`](crate::hosts::HostProvider)
     /// (a client app: its device and account stores); tasks, usage and
     /// audit stay in `store`.
@@ -440,6 +458,16 @@ impl AiEngine {
         sessions: Option<Arc<dyn SessionAccess>>,
         config: AiConfig,
     ) -> Result<Arc<Self>, AiError> {
+        Self::build(store, hosts, sessions, Registry::new(config)).await
+    }
+
+    async fn build(
+        store: Store,
+        hosts: Arc<dyn crate::hosts::HostProvider>,
+        sessions: Option<Arc<dyn SessionAccess>>,
+        registry: Registry,
+    ) -> Result<Arc<Self>, AiError> {
+        let config = registry.config();
         let orphans = store.ai_fail_orphan_tasks().await?;
         if orphans > 0 {
             tracing::warn!(orphans, "AI tasks interrupted by a restart");
@@ -453,7 +481,7 @@ impl AiEngine {
         tools.set_redact(config.redact_secrets);
         Ok(Arc::new(Self {
             tools,
-            registry: Registry::new(config),
+            registry,
             store,
             live: Mutex::new(HashMap::new()),
             seqs: Mutex::new(HashMap::new()),
@@ -805,7 +833,11 @@ impl AiEngine {
             .and_then(crate::profiles::profile_by_id);
         let mode = req
             .mode
-            .or_else(|| profile.as_ref().map(crate::profiles::AiProfile::permission_mode))
+            .or_else(|| {
+                profile
+                    .as_ref()
+                    .map(crate::profiles::AiProfile::permission_mode)
+            })
             .unwrap_or(self.config().default_mode);
         let title = req
             .title
@@ -1664,7 +1696,7 @@ impl AiEngine {
         if outcome.used_provider.is_none() {
             outcome.used_provider = planned.used_provider;
         }
-        Ok(outcome).map(RunEnd::Done)
+        Ok(RunEnd::Done(outcome))
     }
 
     /// "Plan before acting": the model writes a numbered plan without tools
@@ -1883,6 +1915,7 @@ impl AiEngine {
             mode: PermissionMode::parse(&row.mode).unwrap_or_default(),
             provider: row.provider,
             used_provider: row.used_provider,
+            effort: ctx.effort,
             host_ids: ctx.host_ids,
             created_at: row.created_at,
             updated_at: row.updated_at,

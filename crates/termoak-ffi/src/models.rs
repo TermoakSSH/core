@@ -661,6 +661,9 @@ pub enum KeyType {
     EcdsaP256,
     EcdsaP384,
     EcdsaP521,
+    /// Post-quantum hybrid (ML-DSA-44 + Ed25519), since 0.8: only for servers
+    /// with a very recent OpenSSH.
+    MlDsa44Ed25519,
 }
 
 impl From<KeyType> for termoak_ssh::keys::KeyType {
@@ -674,6 +677,7 @@ impl From<KeyType> for termoak_ssh::keys::KeyType {
             KeyType::EcdsaP256 => K::EcdsaP256,
             KeyType::EcdsaP384 => K::EcdsaP384,
             KeyType::EcdsaP521 => K::EcdsaP521,
+            KeyType::MlDsa44Ed25519 => K::MlDsa44Ed25519,
         }
     }
 }

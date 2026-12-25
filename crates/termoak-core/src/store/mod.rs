@@ -28,7 +28,10 @@ use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension};
 
 pub use ai::{AiApprovalRow, AiEventRow, AiTaskRow, AiUsageRow};
-pub use cloud::{CLOUD_PROVIDERS, CloudIntegration, CloudSecret, NewCloudIntegration};
+pub use cloud::{
+    AUTO_SYNC_MINUTES, CLOUD_PROVIDERS, CloudHost, CloudIntegration, CloudIntegrationChanges,
+    CloudSecret, NewCloudIntegration, SyncedFields,
+};
 pub use entities::{
     ApplyReport, SyncRejection, SyncWarning, VaultChange, VaultChanges, keep_omitted_fields,
     references,
@@ -897,6 +900,24 @@ const MIGRATIONS: &[&str] = &[
         updated_at INTEGER NOT NULL
     );
     CREATE INDEX cloud_integrations_owner ON cloud_integrations(owner_id);
+    "#,
+    // v17: cloud sync remembers what it last wrote of every server, so it
+    // never undoes the user's edits; discovery through a private network,
+    // pinned certificates (Proxmox) and automatic syncs.
+    r#"
+    ALTER TABLE cloud_integrations ADD COLUMN network_id TEXT;
+    ALTER TABLE cloud_integrations ADD COLUMN tls_fingerprint TEXT;
+    ALTER TABLE cloud_integrations ADD COLUMN auto_sync_minutes INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX cloud_integrations_vault ON cloud_integrations(vault_id);
+    CREATE TABLE cloud_hosts (
+        integration_id TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        host_id TEXT NOT NULL,
+        synced TEXT NOT NULL,
+        missing_since INTEGER,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (integration_id, external_id)
+    );
     "#,
 ];
 

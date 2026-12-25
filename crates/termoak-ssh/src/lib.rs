@@ -38,7 +38,7 @@ pub use ops::{
     FirewallSummary, ListeningPort, OpsActionResult, OpsLogOutput, OpsSnapshot, PortsSummary,
     ServiceAction, SystemdSummary, SystemdUnit, describe_cron_schedule, docker_action, docker_logs,
     list_cron, list_docker, list_firewall, list_ops, list_ports, list_systemd, systemd_action,
-    systemd_logs, tail_file, valid_container_id, valid_unit_name,
+    systemd_logs, tail_file, tail_file_from, valid_container_id, valid_unit_name,
 };
 pub use pool::ConnectionPool;
 pub use prompt::{AuthPrompter, NoPrompter};

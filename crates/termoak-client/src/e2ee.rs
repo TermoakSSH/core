@@ -479,7 +479,11 @@ impl Account {
 
     /// Whether a move or copy between these vaults of this account touches
     /// an end-to-end encrypted vault (then it is done on this device).
-    pub async fn e2ee_involved(&self, sources: &std::collections::BTreeSet<Option<Id>>, target: Id) -> Result<bool> {
+    pub async fn e2ee_involved(
+        &self,
+        sources: &std::collections::BTreeSet<Option<Id>>,
+        target: Id,
+    ) -> Result<bool> {
         let personal = self.user_id();
         let vaults = self.store.local_vault_list().await?;
         let e2ee = |id: Option<Id>| {

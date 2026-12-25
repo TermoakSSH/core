@@ -190,16 +190,18 @@ impl Store {
             read_rows(c, user_id, Some(&provider))?
                 .into_iter()
                 .next()
-                .map(|(provider, sealed, model, base_url, created_at, updated_at)| {
-                    Ok(UserAiKey {
-                        hint: key_hint(&open_key(key, user_id, &provider, &sealed)?),
-                        provider,
-                        model,
-                        base_url,
-                        created_at,
-                        updated_at,
-                    })
-                })
+                .map(
+                    |(provider, sealed, model, base_url, created_at, updated_at)| {
+                        Ok(UserAiKey {
+                            hint: key_hint(&open_key(key, user_id, &provider, &sealed)?),
+                            provider,
+                            model,
+                            base_url,
+                            created_at,
+                            updated_at,
+                        })
+                    },
+                )
                 .transpose()
         })
         .await
@@ -210,17 +212,19 @@ impl Store {
         self.call(move |c, key| {
             read_rows(c, user_id, None)?
                 .into_iter()
-                .map(|(provider, sealed, model, base_url, created_at, updated_at)| {
-                    let hint = key_hint(&open_key(key, user_id, &provider, &sealed)?);
-                    Ok(UserAiKey {
-                        provider,
-                        model,
-                        base_url,
-                        hint,
-                        created_at,
-                        updated_at,
-                    })
-                })
+                .map(
+                    |(provider, sealed, model, base_url, created_at, updated_at)| {
+                        let hint = key_hint(&open_key(key, user_id, &provider, &sealed)?);
+                        Ok(UserAiKey {
+                            provider,
+                            model,
+                            base_url,
+                            hint,
+                            created_at,
+                            updated_at,
+                        })
+                    },
+                )
                 .collect()
         })
         .await

@@ -257,8 +257,7 @@ async fn certificates_against_openssh() {
     // Without the certificate: out.
     let err = Connection::connect(&hop(sshd.port, &private, None), &options())
         .await
-        .err()
-        .expect("plain key must be refused");
+        .expect_err("plain key must be refused");
     assert!(err.to_string().contains("authentication failed"), "{err}");
     // Revoked serial: out.
     assert!(
@@ -302,7 +301,7 @@ async fn certificates_against_openssh() {
 
     // A key revoked by SHA-256 in the KRL is refused even with a valid
     // certificate.
-    let krl = ca::build_krl(&[], &[public.clone()], 2, "").unwrap();
+    let krl = ca::build_krl(&[], std::slice::from_ref(&public), 2, "").unwrap();
     let Some(sshd) = start_sshd(&ca.public_key, "", &krl) else {
         return;
     };

@@ -418,9 +418,7 @@ impl Inner {
     /// Lists the matches again and finds the current one in the list.
     fn recount(&mut self) -> Option<usize> {
         let current = self.current_match();
-        let Some(find) = self.find.as_mut() else {
-            return None;
-        };
+        let find = self.find.as_mut()?;
         let start = Point::new(self.term.topmost_line(), Column(0));
         let end = Point::new(
             self.term.bottommost_line(),

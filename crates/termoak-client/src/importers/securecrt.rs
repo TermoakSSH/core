@@ -178,7 +178,7 @@ pub fn parse_ini(text: &str) -> Values {
 pub fn from_ini_files(files: &[(String, String)]) -> ImportSet {
     let mut set = ImportSet::default();
     let mut files: Vec<&(String, String)> = files.iter().collect();
-    files.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    files.sort_by_key(|f| f.0.to_lowercase());
     for (path, text) in files {
         let (folder, name) = match path.rsplit_once('/') {
             Some((f, n)) => (f, n),

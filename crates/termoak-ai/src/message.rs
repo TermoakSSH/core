@@ -257,7 +257,9 @@ mod tests {
         let mut msgs = vec![
             Message::user_text("first question"),
             Message::Assistant {
-                content: vec![Part::Text { text: "first answer".into() }],
+                content: vec![Part::Text {
+                    text: "first answer".into(),
+                }],
                 native: None,
                 provider: Some("gpt".into()),
             },
@@ -279,7 +281,9 @@ mod tests {
                 }],
             },
             Message::Assistant {
-                content: vec![Part::Text { text: "second answer".into() }],
+                content: vec![Part::Text {
+                    text: "second answer".into(),
+                }],
                 native: None,
                 provider: Some("gpt".into()),
             },

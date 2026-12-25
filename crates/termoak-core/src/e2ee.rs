@@ -1303,14 +1303,20 @@ mod tests {
     /// standard BIP39 (Trezor's 256-bit vectors).
     #[test]
     fn recovery_phrase() {
-        assert_eq!(hex::encode(Sha256::digest(BIP39_ENGLISH)), BIP39_ENGLISH_SHA256);
+        assert_eq!(
+            hex::encode(Sha256::digest(BIP39_ENGLISH)),
+            BIP39_ENGLISH_SHA256
+        );
         let list = recovery_wordlist();
         assert_eq!(list.len(), 2048);
         assert!(list.windows(2).all(|w| w[0] < w[1]));
         for (entropy, phrase) in trezor_vectors() {
             let rk = RecoveryKey::from_bytes(arr(entropy));
             assert_eq!(&*rk.display(), phrase);
-            assert_eq!(RecoveryKey::parse(phrase).unwrap().0.as_slice(), &h(entropy)[..]);
+            assert_eq!(
+                RecoveryKey::parse(phrase).unwrap().0.as_slice(),
+                &h(entropy)[..]
+            );
         }
         let rk = RecoveryKey::generate();
         let words = rk.words();
@@ -1319,7 +1325,11 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(i, w)| {
-                let w = if w.len() > 5 && i % 2 == 0 { &w[..4] } else { w };
+                let w = if w.len() > 5 && i % 2 == 0 {
+                    &w[..4]
+                } else {
+                    w
+                };
                 format!("{}. {},\n", i + 1, w.to_uppercase())
             })
             .collect();

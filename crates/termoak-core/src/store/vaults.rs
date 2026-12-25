@@ -719,6 +719,7 @@ pub(crate) fn delete_vault_tx(conn: &Connection, vault: &str) -> Result<()> {
     conn.execute("DELETE FROM vault_key_wraps WHERE vault_id = ?1", [vault])?;
     conn.execute("DELETE FROM vault_keys WHERE vault_id = ?1", [vault])?;
     conn.execute("DELETE FROM vault_members WHERE vault_id = ?1", [vault])?;
+    super::cloud::delete_integrations_tx(conn, "vault_id", vault)?;
     conn.execute("DELETE FROM vaults WHERE id = ?1", [vault])?;
     Ok(())
 }

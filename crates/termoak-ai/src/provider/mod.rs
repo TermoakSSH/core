@@ -183,6 +183,9 @@ pub struct Registry {
     config: AiConfig,
     providers: BTreeMap<String, ProviderConfig>,
     http: reqwest::Client,
+    /// Client for endpoints a user typed (`custom` with a base URL). A
+    /// server sets one that cannot reach its own network.
+    user_http: reqwest::Client,
     model_cache: Mutex<BTreeMap<String, (Instant, Vec<String>)>>,
     /// Fake providers of the tests, by key.
     #[cfg(test)]
@@ -201,6 +204,7 @@ impl Registry {
         Self {
             config,
             providers,
+            user_http: http.clone(),
             http,
             model_cache: Mutex::new(BTreeMap::new()),
             #[cfg(test)]
@@ -214,6 +218,23 @@ impl Registry {
 
     pub fn http(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    /// Sets the client for base URLs that come from users. A server must
+    /// use one that only reaches public addresses and follows no redirects:
+    /// checking the text of the URL is not enough (DNS, `Location`).
+    pub fn with_user_http(mut self, http: reqwest::Client) -> Self {
+        self.user_http = http;
+        self
+    }
+
+    /// The client for a call: `user_url` when the user typed the base URL.
+    fn client(&self, user_url: bool) -> &reqwest::Client {
+        if user_url {
+            &self.user_http
+        } else {
+            &self.http
+        }
     }
 
     pub fn provider_config(&self, key: &str) -> Option<&ProviderConfig> {
@@ -333,7 +354,7 @@ impl Registry {
         if let Some(reason) = self.unavailable_reason(&key) {
             return Err(AiError::NotConfigured(format!("{key}: {reason}")));
         }
-        self.build(&key, cfg, model)
+        self.build(&key, cfg, model, &self.http)
     }
 
     /// Builds the backend of a chain step: with the user's own key (which
@@ -351,12 +372,12 @@ impl Registry {
         let mut cfg = self.providers[&key].clone();
         cfg.api_key = Some(own_key.to_string());
         cfg.api_key_env.clear();
-        if let Some(url) = entry
+        let user_url = entry
             .base_url
             .as_deref()
             .map(str::trim)
-            .filter(|u| !u.is_empty())
-        {
+            .filter(|u| !u.is_empty());
+        if let Some(url) = user_url {
             cfg.base_url = Some(url.trim_end_matches('/').to_string());
         }
         if cfg
@@ -369,7 +390,7 @@ impl Registry {
                 "{key}: no base URL configured"
             )));
         }
-        self.build(&key, &cfg, model)
+        self.build(&key, &cfg, model, self.client(user_url.is_some()))
     }
 
     fn build(
@@ -377,6 +398,7 @@ impl Registry {
         key: &str,
         cfg: &ProviderConfig,
         model: Option<String>,
+        http: &reqwest::Client,
     ) -> Result<Backend, AiError> {
         let key = key.to_string();
         let model = model.or_else(|| cfg.model.clone());
@@ -385,25 +407,25 @@ impl Registry {
                 &key,
                 cfg,
                 need_model(&key, model)?,
-                self.http.clone(),
+                http.clone(),
             ))),
             Driver::OpenaiResponses => {
                 Backend::Chat(Arc::new(openai_responses::OpenAiResponses::new(
                     &key,
                     cfg,
                     need_model(&key, model)?,
-                    self.http.clone(),
+                    http.clone(),
                 )))
             }
             Driver::OpenaiChat => Backend::Chat(Arc::new(openai_chat::OpenAiChat::new(
                 &key,
                 cfg,
                 need_model(&key, model)?,
-                self.http.clone(),
+                http.clone(),
             ))),
             Driver::CodexCli => Backend::External(Arc::new(codex::CodexCli::new(&key, cfg, model))),
             Driver::OpencodeServer => Backend::External(Arc::new(
-                opencode_server::OpenCodeServer::new(&key, cfg, model, self.http.clone()),
+                opencode_server::OpenCodeServer::new(&key, cfg, model, http.clone()),
             )),
             Driver::ClaudeCode => {
                 Backend::External(Arc::new(claude_code::ClaudeCode::new(&key, cfg, model)))
@@ -515,9 +537,9 @@ impl Registry {
             )));
         }
         let cfg = &self.providers[provider];
-        let base = base_url
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
+        let user_url = base_url.map(str::trim).filter(|u| !u.is_empty());
+        let http = self.client(user_url.is_some());
+        let base = user_url
             .map(str::to_string)
             .or_else(|| cfg.base_url.clone())
             .unwrap_or_default()
@@ -529,8 +551,7 @@ impl Registry {
             )));
         }
         let mut req = match cfg.driver {
-            Driver::Anthropic => self
-                .http
+            Driver::Anthropic => http
                 .get(format!(
                     "{base}{}",
                     cfg.key_check_path
@@ -540,7 +561,7 @@ impl Registry {
                 .header("x-api-key", api_key)
                 .header("anthropic-version", anthropic::API_VERSION),
             _ => {
-                let mut r = self.http.get(format!(
+                let mut r = http.get(format!(
                     "{base}{}",
                     cfg.key_check_path.as_deref().unwrap_or("/models")
                 ));
@@ -580,12 +601,13 @@ impl Registry {
         let mut cfg = self.providers[provider].clone();
         cfg.api_key = Some(api_key.to_string());
         cfg.api_key_env.clear();
-        if let Some(url) = base_url.map(str::trim).filter(|u| !u.is_empty()) {
+        let user_url = base_url.map(str::trim).filter(|u| !u.is_empty());
+        if let Some(url) = user_url {
             cfg.base_url = Some(url.trim_end_matches('/').to_string());
         }
         match cfg.driver {
             Driver::OpenaiChat | Driver::OpenaiResponses => {
-                discover_openai_models(&self.http, &cfg).await
+                discover_openai_models(self.client(user_url.is_some()), &cfg).await
             }
             _ => Ok(static_models(&cfg)),
         }

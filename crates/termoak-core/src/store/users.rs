@@ -518,6 +518,7 @@ impl Store {
             tx.execute("DELETE FROM ai_tasks WHERE owner_id = ?1", [&id])?;
             tx.execute("DELETE FROM ai_usage WHERE owner_id = ?1", [&id])?;
             tx.execute("DELETE FROM user_ai_keys WHERE user_id = ?1", [&id])?;
+            super::cloud::delete_integrations_tx(&tx, "owner_id", &id)?;
             tx.execute("DELETE FROM audit_log WHERE owner_id = ?1", [&id])?;
             tx.execute("DELETE FROM command_history WHERE owner_id = ?1", [&id])?;
             tx.execute(

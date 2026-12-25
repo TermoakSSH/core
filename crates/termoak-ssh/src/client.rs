@@ -367,6 +367,25 @@ pub(crate) async fn tcp_connect(address: &str, port: u16, timeout: Duration) -> 
     Ok(stream)
 }
 
+/// Key exchanges offered: the library's, then the ones only some servers have
+/// (FIPS systems, older appliances). The first both sides know is used.
+fn key_exchanges() -> Vec<russh::kex::Name> {
+    use russh::kex;
+    let mut list = russh::Preferred::DEFAULT.kex.to_vec();
+    list.extend([
+        kex::MLKEM768NISTP256_SHA256,
+        kex::MLKEM1024NISTP384_SHA384,
+        kex::ECDH_SHA2_NISTP256,
+        kex::ECDH_SHA2_NISTP384,
+        kex::ECDH_SHA2_NISTP521,
+        kex::DH_G16_SHA512,
+        kex::DH_G18_SHA512,
+        kex::DH_G17_SHA512,
+        kex::DH_G15_SHA512,
+    ]);
+    list
+}
+
 async fn connect_stream<S>(
     hop: &ResolvedHost,
     opts: &ConnectOptions,
@@ -376,15 +395,14 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let keepalive = hop.settings.keepalive_secs.unwrap_or(30);
-    let config = Arc::new(client::Config {
-        client_id: russh::SshId::Standard(
-            format!("SSH-2.0-Termoak_{}", env!("CARGO_PKG_VERSION")).into(),
-        ),
-        keepalive_interval: (keepalive > 0).then(|| Duration::from_secs(keepalive as u64)),
-        keepalive_max: 3,
-        nodelay: true,
-        ..Default::default()
-    });
+    let mut config = client::Config::default();
+    config.client_id =
+        russh::SshId::Standard(format!("SSH-2.0-Termoak_{}", env!("CARGO_PKG_VERSION")).into());
+    config.keepalive_interval = (keepalive > 0).then(|| Duration::from_secs(keepalive as u64));
+    config.keepalive_max = 3;
+    config.nodelay = true;
+    config.preferred.kex = key_exchanges().into();
+    let config = Arc::new(config);
     let state = Arc::new(HandlerState::default());
     let forwards = Arc::new(RemoteForwards::default());
     let handler = ClientHandler {
@@ -483,8 +501,10 @@ async fn authenticate(
                     .map(russh::keys::Certificate::from_openssh);
                 let result = match cert {
                     Some(Ok(cert)) => {
+                        let hash = handle.best_supported_rsa_hash().await?.flatten();
+                        let signer = PrivateKeyWithHashAlg::new(private.clone(), hash);
                         let r = handle
-                            .authenticate_openssh_cert(user.clone(), private.clone(), cert)
+                            .authenticate_openssh_cert(user.clone(), signer, cert)
                             .await?;
                         if r.success() {
                             r
@@ -493,7 +513,6 @@ async fn authenticate(
                             // certificate expired): the key alone may still
                             // be in its authorized_keys (0.7 phase 4b).
                             reasons.push(format!("certificate of key \"{}\" rejected", key.label));
-                            let hash = handle.best_supported_rsa_hash().await?.flatten();
                             handle
                                 .authenticate_publickey(
                                     user.clone(),

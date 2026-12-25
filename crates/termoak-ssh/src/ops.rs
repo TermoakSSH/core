@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::client::Connection;
 use crate::error::{Result, SshError};
-use crate::exec::ExecOptions;
+use crate::exec::{ExecOptions, ExecOutput, shell_quote};
 
 /// Strict validation of a Docker/Podman container ID or name.
 pub fn valid_container_id(id: &str) -> bool {
@@ -89,6 +89,10 @@ pub struct DockerSummary {
     pub available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime: Option<String>,
+    /// Runs through `sudo -n`: the user is not in the `docker` group but has
+    /// passwordless sudo.
+    #[serde(default)]
+    pub sudo: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(default)]
@@ -154,6 +158,12 @@ pub struct FirewallSummary {
     pub active: bool,
     #[serde(default)]
     pub status_text: String,
+    /// A firewall tool is installed, but its rules can only be read as root:
+    /// nothing is known about them.
+    #[serde(default)]
+    pub needs_root: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(default)]
     pub rules: Vec<FirewallRule>,
 }
@@ -173,6 +183,8 @@ pub struct CronJob {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CronSummary {
     pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(default)]
     pub jobs: Vec<CronJob>,
 }
@@ -192,28 +204,52 @@ pub struct OpsSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpsActionResult {
     pub ok: bool,
+    /// Termoak stopped waiting: the action may still finish on the host.
+    #[serde(default)]
+    pub timed_out: bool,
     pub exit_code: i32,
     pub stdout: String,
     pub stderr: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpsLogOutput {
     pub target: String,
     pub lines: String,
+    /// Files only: byte to continue from ([`tail_file_from`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<u64>,
+    /// The file is shorter than the given offset (rotated or emptied):
+    /// `lines` starts again from its end.
+    #[serde(default)]
+    pub reset: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
-const DOCKER_LIST_CMD: &str = r#"sh -c '
+/// Sets `D` to the container command: `docker`, `sudo -n docker` when only
+/// root reaches its socket and sudo asks for nothing, or `podman`.
+const PICK_DOCKER: &str = r#"
+D=""
 if command -v docker >/dev/null 2>&1; then
-  printf "===RUNTIME===\ndocker\n===OUT===\n"
-  docker ps -a --format "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.CreatedAt}}"
+  D=docker
+  if ! docker ps -q >/dev/null 2>&1 && sudo -n docker ps -q >/dev/null 2>&1; then
+    D="sudo -n docker"
+  fi
 elif command -v podman >/dev/null 2>&1; then
-  printf "===RUNTIME===\npodman\n===OUT===\n"
-  podman ps -a --format "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.CreatedAt}}"
-else
-  printf "===MISSING===\n"
+  D=podman
 fi
-'"#;
+"#;
+
+const DOCKER_LIST: &str = r#"
+if [ -z "$D" ]; then
+  printf "===MISSING===\n"
+  exit 0
+fi
+case "$D" in sudo*) printf "===SUDO===\n" ;; esac
+printf "===RUNTIME===\n%s\n===OUT===\n" "${D##* }"
+$D ps -a --format "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}\t{{.CreatedAt}}"
+"#;
 
 const SYSTEMD_LIST_CMD: &str = r#"sh -c '
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
@@ -240,23 +276,82 @@ fi
 '"#;
 
 const FIREWALL_CMD: &str = r#"sh -c '
+LC_ALL=C; export LC_ALL
+PATH=$PATH:/usr/sbin:/sbin; export PATH
+NEED=""
+EMPTY=""
+asroot() {
+  if [ "$(id -u)" = 0 ]; then "$@" 2>/dev/null; else sudo -n "$@" 2>/dev/null; fi
+}
 if command -v ufw >/dev/null 2>&1; then
-  OUT=$(ufw status 2>/dev/null || sudo -n ufw status 2>/dev/null || true)
+  OUT=$(asroot ufw status)
   if [ -n "$OUT" ]; then
     printf "===BACKEND===\nufw\n===OUT===\n%s\n" "$OUT"
     exit 0
   fi
+  NEED=ufw
 fi
 if command -v firewall-cmd >/dev/null 2>&1; then
-  STATE=$(firewall-cmd --state 2>/dev/null || sudo -n firewall-cmd --state 2>/dev/null || true)
+  STATE=$(firewall-cmd --state 2>/dev/null || asroot firewall-cmd --state)
   if [ -n "$STATE" ]; then
     printf "===BACKEND===\nfirewalld\n===STATE===\n%s\n===OUT===\n" "$STATE"
-    firewall-cmd --list-all 2>/dev/null || sudo -n firewall-cmd --list-all 2>/dev/null || true
+    firewall-cmd --list-all 2>/dev/null || asroot firewall-cmd --list-all
     exit 0
   fi
 fi
+if command -v nft >/dev/null 2>&1; then
+  if OUT=$(asroot nft list ruleset); then
+    if [ -n "$OUT" ]; then
+      printf "===BACKEND===\nnftables\n===OUT===\n%s\n" "$OUT"
+      exit 0
+    fi
+    EMPTY=nftables
+  else
+    NEED=${NEED:-nftables}
+  fi
+fi
+if command -v iptables >/dev/null 2>&1; then
+  if OUT=$(asroot iptables -S); then
+    printf "===BACKEND===\niptables\n===OUT===\n%s\n" "$OUT"
+    exit 0
+  else
+    NEED=${NEED:-iptables}
+  fi
+fi
+if [ -n "$NEED" ]; then
+  printf "===BACKEND===\n%s\n===NEEDROOT===\n" "$NEED"
+  exit 0
+fi
+if [ -n "$EMPTY" ]; then
+  printf "===BACKEND===\n%s\n===OUT===\n" "$EMPTY"
+  exit 0
+fi
 printf "===MISSING===\n"
 '"#;
+
+/// `$1` file, `$2` byte to read from (empty: the last `$3` lines). Prints
+/// `<start> <end> <reset>` and then the bytes from `start` to `end`.
+/// `sudo -n` only when the user cannot read the file.
+const TAIL_SCRIPT: &str = r#"
+S=""
+if [ ! -r "$1" ] && sudo -n test -r "$1" 2>/dev/null; then S="sudo -n"; fi
+if ! $S test -e "$1"; then echo "$1: no such file" >&2; exit 2; fi
+if ! $S test -f "$1"; then echo "$1: not a regular file" >&2; exit 2; fi
+E=$($S wc -c "$1") || exit 1
+E=$(echo $E | cut -d" " -f1)
+R=0
+if [ -n "$2" ] && [ "$2" -le "$E" ]; then
+  B=$2
+  if [ $((E - B)) -gt 262144 ]; then E=$((B + 262144)); fi
+else
+  if [ -n "$2" ]; then R=1; fi
+  B=$((E - 524288)); if [ "$B" -lt 0 ]; then B=0; fi
+fi
+echo "$B $E $R"
+if [ "$E" -gt "$B" ]; then
+  $S tail -c +$((B + 1)) -- "$1" | head -c $((E - B))
+fi
+"#;
 
 const CRON_LIST_CMD: &str = r#"sh -c '
 printf "===USERCRON===\n"
@@ -287,14 +382,56 @@ fn default_opts() -> ExecOptions {
     }
 }
 
-/// Escapes a path inside POSIX single quotes (`'` -> `'\''`).
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
+/// For `start`, `stop`, `restart`…: a container gets 10 s to stop before it
+/// is killed, and a unit 90 s by default.
+fn action_opts() -> ExecOptions {
+    ExecOptions {
+        timeout: Duration::from_secs(100),
+        max_output: 64 * 1024,
+        ..Default::default()
+    }
+}
+
+/// `script` for `sh`, with `args` as `$1`, `$2`…
+fn sh(script: &str, args: &[&str]) -> String {
+    let mut cmd = format!("sh -c {} sh", shell_quote(script));
+    for a in args {
+        cmd.push(' ');
+        cmd.push_str(&shell_quote(a));
+    }
+    cmd
+}
+
+fn action_result(out: ExecOutput) -> OpsActionResult {
+    let code = out.exit_code.map_or(-1, |c| c as i32);
+    OpsActionResult {
+        ok: out.success(),
+        timed_out: out.timed_out,
+        exit_code: code,
+        stdout: out.stdout_text(),
+        stderr: out.stderr_text(),
+    }
+}
+
+fn log_output(target: &str, out: &ExecOutput) -> OpsLogOutput {
+    OpsLogOutput {
+        target: target.to_string(),
+        lines: out.stdout_text(),
+        error: out
+            .timed_out
+            .then(|| "timed out reading the log".to_string()),
+        ..Default::default()
+    }
 }
 
 /// Lists Docker (or Podman) containers over SSH.
 pub async fn list_docker(conn: &Connection) -> Result<DockerSummary> {
-    let out = conn.exec(DOCKER_LIST_CMD, &default_opts()).await?;
+    let out = conn
+        .exec(
+            &sh(&format!("{PICK_DOCKER}{DOCKER_LIST}"), &[]),
+            &default_opts(),
+        )
+        .await?;
     Ok(parse_docker_list(
         &out.stdout_text(),
         &out.stderr_text(),
@@ -311,18 +448,9 @@ pub async fn docker_action(
     if !valid_container_id(container) {
         return Err(SshError::Unsupported("invalid container identifier".into()));
     }
-    let act = action.as_str();
-    let cmd = format!(
-        "sh -c 'if command -v docker >/dev/null 2>&1; then docker {act} -- {container}; else podman {act} -- {container}; fi'"
-    );
-    let out = conn.exec(&cmd, &default_opts()).await?;
-    let code = out.exit_code.unwrap_or(1) as i32;
-    Ok(OpsActionResult {
-        ok: code == 0,
-        exit_code: code,
-        stdout: out.stdout_text(),
-        stderr: out.stderr_text(),
-    })
+    let script = format!("{PICK_DOCKER}${{D:-docker}} \"$1\" \"$2\"");
+    let cmd = sh(&script, &[action.as_str(), container]);
+    Ok(action_result(conn.exec(&cmd, &action_opts()).await?))
 }
 
 /// Fetches the last `tail` lines of a container's logs (clamped to 1..=1000).
@@ -330,15 +458,12 @@ pub async fn docker_logs(conn: &Connection, container: &str, tail: u32) -> Resul
     if !valid_container_id(container) {
         return Err(SshError::Unsupported("invalid container identifier".into()));
     }
-    let n = tail.clamp(1, 1000);
-    let cmd = format!(
-        "sh -c 'if command -v docker >/dev/null 2>&1; then docker logs --tail {n} --timestamps -- {container} 2>&1; else podman logs --tail {n} --timestamps -- {container} 2>&1; fi'"
-    );
-    let out = conn.exec(&cmd, &default_opts()).await?;
-    Ok(OpsLogOutput {
-        target: container.to_string(),
-        lines: out.stdout_text(),
-    })
+    let n = tail.clamp(1, 1000).to_string();
+    let script = format!("{PICK_DOCKER}${{D:-docker}} logs --tail \"$1\" --timestamps \"$2\" 2>&1");
+    let out = conn
+        .exec(&sh(&script, &[&n, container]), &default_opts())
+        .await?;
+    Ok(log_output(container, &out))
 }
 
 /// Lists `systemd` service units over SSH.
@@ -367,14 +492,7 @@ pub async fn systemd_action(
     } else {
         format!("systemctl {act} -- {unit}")
     };
-    let out = conn.exec(&cmd, &default_opts()).await?;
-    let code = out.exit_code.unwrap_or(1) as i32;
-    Ok(OpsActionResult {
-        ok: code == 0,
-        exit_code: code,
-        stdout: out.stdout_text(),
-        stderr: out.stderr_text(),
-    })
+    Ok(action_result(conn.exec(&cmd, &action_opts()).await?))
 }
 
 /// Fetches recent `journalctl` logs for a `systemd` unit (clamped to 1..=1000).
@@ -382,28 +500,103 @@ pub async fn systemd_logs(conn: &Connection, unit: &str, tail: u32) -> Result<Op
     if !valid_unit_name(unit) {
         return Err(SshError::Unsupported("invalid systemd unit name".into()));
     }
-    let n = tail.clamp(1, 1000);
-    let cmd = format!("journalctl -u {unit} -n {n} --no-pager 2>&1");
-    let out = conn.exec(&cmd, &default_opts()).await?;
-    Ok(OpsLogOutput {
-        target: unit.to_string(),
-        lines: out.stdout_text(),
-    })
+    let n = tail.clamp(1, 1000).to_string();
+    // Other users only see their own messages: passwordless sudo if any.
+    let script = r#"
+if [ "$(id -u)" != 0 ] && ! id -nG | grep -qwE "adm|systemd-journal|wheel"; then
+  sudo -n journalctl -u "$1" -n "$2" --no-pager 2>/dev/null && exit 0
+fi
+journalctl -u "$1" -n "$2" --no-pager 2>&1
+"#;
+    let out = conn.exec(&sh(script, &[unit, &n]), &default_opts()).await?;
+    Ok(log_output(unit, &out))
 }
 
 /// Reads the last `lines` (clamped 1..=2000) of a remote log file safely.
 pub async fn tail_file(conn: &Connection, path: &str, lines: u32) -> Result<OpsLogOutput> {
+    tail_file_from(conn, path, lines, None).await
+}
+
+/// Follows a file: with the `next_offset` of the previous answer in `from`,
+/// returns only what was written since (up to 256 KiB per call, no line is
+/// lost); without it, the last `lines`. A file that shrank starts again.
+pub async fn tail_file_from(
+    conn: &Connection,
+    path: &str,
+    lines: u32,
+    from: Option<u64>,
+) -> Result<OpsLogOutput> {
     let p = path.trim();
-    if p.is_empty() || p.contains('\0') || p.contains('\n') || p.contains('\r') {
+    if p.is_empty() || p.starts_with('-') || p.contains(['\0', '\n', '\r']) {
         return Err(SshError::Unsupported("invalid file path".into()));
     }
-    let n = lines.clamp(1, 2000);
-    let cmd = format!("tail -n {n} -- {} 2>&1", shell_quote(p));
-    let out = conn.exec(&cmd, &default_opts()).await?;
-    Ok(OpsLogOutput {
-        target: p.to_string(),
-        lines: out.stdout_text(),
-    })
+    let from = from.map(|f| f.to_string()).unwrap_or_default();
+    let opts = ExecOptions {
+        max_output: 600 * 1024,
+        ..default_opts()
+    };
+    let out = conn.exec(&sh(TAIL_SCRIPT, &[p, &from]), &opts).await?;
+    if !out.success() {
+        let error = match out.stderr_text().trim() {
+            _ if out.timed_out => "timed out reading the file".to_string(),
+            "" => "the file cannot be read".to_string(),
+            e => e.to_string(),
+        };
+        return Ok(OpsLogOutput {
+            target: p.to_string(),
+            // Clients before 0.8.0-next.6 only show `lines`.
+            lines: error.clone(),
+            error: Some(error),
+            ..Default::default()
+        });
+    }
+    Ok(parse_tail(
+        p,
+        &out.stdout,
+        lines.clamp(1, 2000) as usize,
+        from.is_empty(),
+    ))
+}
+
+/// Reads the answer of [`TAIL_SCRIPT`]. `last_lines`: a first read, cut to
+/// `lines`.
+fn parse_tail(path: &str, stdout: &[u8], lines: usize, last_lines: bool) -> OpsLogOutput {
+    let cut = stdout.iter().position(|b| *b == b'\n');
+    let (head, mut data) = match cut {
+        Some(i) => (&stdout[..i], &stdout[i + 1..]),
+        None => (stdout, &stdout[stdout.len()..]),
+    };
+    let head = String::from_utf8_lossy(head);
+    let mut nums = head.split_whitespace().map(|n| n.parse::<u64>().ok());
+    let start = nums.next().flatten().unwrap_or(0);
+    let _ = nums.next();
+    let reset = nums.next().flatten() == Some(1);
+    // A character cut in half at the end is left for the next read.
+    if let Err(e) = std::str::from_utf8(data)
+        && e.error_len().is_none()
+        && data.len() - e.valid_up_to() < 4
+    {
+        data = &data[..e.valid_up_to()];
+    }
+    let next_offset = Some(start + data.len() as u64);
+    let text = String::from_utf8_lossy(data);
+    let lines = if last_lines || reset {
+        let body = text.strip_suffix('\n').unwrap_or(&text);
+        let from = body
+            .rmatch_indices('\n')
+            .nth(lines - 1)
+            .map_or(0, |(i, _)| i + 1);
+        text[from..].to_string()
+    } else {
+        text.into_owned()
+    };
+    OpsLogOutput {
+        target: path.to_string(),
+        lines,
+        next_offset,
+        reset,
+        error: None,
+    }
 }
 
 /// Lists listening TCP/UDP sockets over SSH (`ss`, `netstat`, or `lsof`).
@@ -453,8 +646,14 @@ pub async fn list_ops(conn: &Connection) -> Result<OpsSnapshot> {
             error: Some(e.to_string()),
             ..Default::default()
         }),
-        firewall: firewall.unwrap_or_default(),
-        cron: cron.unwrap_or_default(),
+        firewall: firewall.unwrap_or_else(|e| FirewallSummary {
+            error: Some(e.to_string()),
+            ..Default::default()
+        }),
+        cron: cron.unwrap_or_else(|e| CronSummary {
+            error: Some(e.to_string()),
+            ..Default::default()
+        }),
     })
 }
 
@@ -463,10 +662,15 @@ pub fn parse_docker_list(stdout: &str, stderr: &str, exit_code: i32) -> DockerSu
         return DockerSummary::default();
     }
     let mut runtime = None;
+    let mut sudo = false;
     let mut in_out = false;
     let mut containers = Vec::new();
     for raw in stdout.lines() {
         let line = raw.trim_end_matches('\r');
+        if line == "===SUDO===" {
+            sudo = true;
+            continue;
+        }
         if line == "===RUNTIME===" {
             in_out = false;
             continue;
@@ -505,6 +709,7 @@ pub fn parse_docker_list(stdout: &str, stderr: &str, exit_code: i32) -> DockerSu
     DockerSummary {
         available: true,
         runtime,
+        sudo,
         error: err,
         containers,
     }
@@ -748,6 +953,7 @@ pub fn parse_firewall_output(stdout: &str) -> FirewallSummary {
         return FirewallSummary::default();
     }
     let mut backend = None;
+    let mut needs_root = false;
     let mut state_line = String::new();
     let mut section = "";
     let mut out_lines = Vec::new();
@@ -757,6 +963,7 @@ pub fn parse_firewall_output(stdout: &str) -> FirewallSummary {
             "===BACKEND===" => section = "backend",
             "===STATE===" => section = "state",
             "===OUT===" => section = "out",
+            "===NEEDROOT===" => needs_root = true,
             _ => match section {
                 "backend" if !line.trim().is_empty() && backend.is_none() => {
                     backend = Some(line.trim().to_string());
@@ -766,6 +973,13 @@ pub fn parse_firewall_output(stdout: &str) -> FirewallSummary {
                 _ => {}
             },
         }
+    }
+    if needs_root {
+        return FirewallSummary {
+            backend,
+            needs_root,
+            ..Default::default()
+        };
     }
     let mut rules = Vec::new();
     let mut active = false;
@@ -831,18 +1045,112 @@ pub fn parse_firewall_output(stdout: &str) -> FirewallSummary {
                             source: zone.clone(),
                         });
                     }
+                } else if t.starts_with("rule ") {
+                    rules.push(FirewallRule {
+                        target: t.to_string(),
+                        action: verdict(t),
+                        source: zone.clone(),
+                    });
                 }
             }
         }
+        Some("nftables") => {
+            (rules, active) = nft_rules(&out_lines);
+            status_text = if active { "active" } else { "inactive" }.into();
+        }
+        Some("iptables") => {
+            for line in &out_lines {
+                let t = line.trim();
+                if let Some(rest) = t.strip_prefix("-P ") {
+                    // Chain policy: `-P INPUT DROP`.
+                    let (chain, policy) = rest.split_once(' ').unwrap_or((rest, ""));
+                    active |= policy != "ACCEPT";
+                    rules.push(FirewallRule {
+                        target: format!("{chain} (policy)"),
+                        action: policy.to_string(),
+                        source: String::new(),
+                    });
+                } else if let Some(rest) = t.strip_prefix("-A ") {
+                    let (rule, action) = rest.split_once(" -j ").unwrap_or((rest, ""));
+                    let (chain, detail) = rule.split_once(' ').unwrap_or((rule, ""));
+                    active = true;
+                    rules.push(FirewallRule {
+                        target: chain.to_string(),
+                        action: action.to_string(),
+                        source: detail.to_string(),
+                    });
+                }
+            }
+            status_text = if active { "active" } else { "inactive" }.into();
+        }
         _ => return FirewallSummary::default(),
     }
+    rules.truncate(MAX_RULES);
     FirewallSummary {
         available: true,
         backend,
         active,
         status_text,
         rules,
+        ..Default::default()
     }
+}
+
+/// Longest list of firewall rules returned.
+const MAX_RULES: usize = 500;
+
+/// The verdict of a rule: the last word that is one.
+fn verdict(rule: &str) -> String {
+    rule.split_whitespace()
+        .rev()
+        .find(|w| {
+            matches!(
+                *w,
+                "accept" | "drop" | "reject" | "masquerade" | "return" | "queue"
+            )
+        })
+        .unwrap_or("")
+        .to_uppercase()
+}
+
+/// Rules of `nft list ruleset`, and whether something is filtered: a chain
+/// hooked to `input` or `forward` with rules or a policy that is not accept.
+fn nft_rules(lines: &[&str]) -> (Vec<FirewallRule>, bool) {
+    let mut rules = Vec::new();
+    let (mut table, mut chain) = (String::new(), String::new());
+    let (mut filters, mut active) = (false, false);
+    // Sets and maps inside a table are skipped whole.
+    let mut skip = 0usize;
+    for line in lines {
+        let t = line.trim();
+        if skip > 0 {
+            skip = (skip + t.matches('{').count()).saturating_sub(t.matches('}').count());
+        } else if let Some(rest) = t.strip_prefix("table ") {
+            table = rest.trim_end_matches('{').trim().to_string();
+        } else if let Some(rest) = t.strip_prefix("chain ") {
+            chain = rest.trim_end_matches('{').trim().to_string();
+            filters = false;
+        } else if t == "}" {
+            chain.clear();
+        } else if chain.is_empty() {
+            skip = t
+                .matches('{')
+                .count()
+                .saturating_sub(t.matches('}').count());
+        } else if t.starts_with("type ") {
+            filters = t.starts_with("type filter hook input")
+                || t.starts_with("type filter hook forward");
+            active |= filters && (t.contains("policy drop") || t.contains("policy reject"));
+        } else if !t.is_empty() {
+            active |= filters;
+            rules.push(FirewallRule {
+                target: format!("{table} · {chain}"),
+                action: verdict(t),
+                source: t.to_string(),
+            });
+        }
+    }
+    (rules, active)
 }
 
 /// Converts a 5-field cron expression or `@shortcut` into a concise human-readable label.
@@ -1010,6 +1318,7 @@ pub fn parse_cron_output(stdout: &str) -> CronSummary {
     }
     CronSummary {
         available: true,
+        error: None,
         jobs,
     }
 }
@@ -1032,6 +1341,63 @@ mod tests {
         assert!(!valid_unit_name(""));
         assert!(!valid_unit_name("--help"));
         assert!(!valid_unit_name("nginx.service && id"));
+    }
+
+    #[test]
+    fn reads_files_by_offset() {
+        // First read: the last lines, and where the file ends.
+        let out = parse_tail("/v", b"0 14 0\none\ntwo\nthree\n", 2, true);
+        assert_eq!(out.lines, "two\nthree\n");
+        assert_eq!((out.next_offset, out.reset), (Some(14), false));
+        // Later: exactly what was written since.
+        let out = parse_tail("/v", b"14 19 0\nfour\n", 1, false);
+        assert_eq!(out.lines, "four\n");
+        assert_eq!(out.next_offset, Some(19));
+        let out = parse_tail("/v", b"19 19 0\n", 1, false);
+        assert_eq!((out.lines.as_str(), out.next_offset), ("", Some(19)));
+        // Rotated.
+        let out = parse_tail("/v", b"0 4 1\nnew\n", 10, false);
+        assert_eq!((out.lines.as_str(), out.reset), ("new\n", true));
+        // Half a character waits for the next read; invalid bytes do not.
+        let out = parse_tail("/v", b"0 4 0\nab\xc3", 10, false);
+        assert_eq!((out.lines.as_str(), out.next_offset), ("ab", Some(2)));
+        let out = parse_tail("/v", b"0 4 0\na\xffbc", 10, false);
+        assert_eq!(out.next_offset, Some(4));
+    }
+
+    #[test]
+    fn tells_a_hidden_firewall_from_none() {
+        let hidden = parse_firewall_output("===BACKEND===\nufw\n===NEEDROOT===\n");
+        assert!(hidden.needs_root && !hidden.available);
+        assert_eq!(hidden.backend.as_deref(), Some("ufw"));
+        let none = parse_firewall_output("===MISSING===\n");
+        assert!(!none.needs_root && !none.available);
+    }
+
+    #[test]
+    fn parses_nftables_and_iptables() {
+        let nft = parse_firewall_output(
+            "===BACKEND===\nnftables\n===OUT===\ntable inet filter {\n\tset blocked {\n\t\ttype ipv4_addr\n\t\telements = { 1.2.3.4,\n\t\t\t5.6.7.8 }\n\t}\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\ttcp dport 22 accept\n\t\tip saddr @blocked drop\n\t}\n}\ntable ip nat {\n\tchain post {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname \"eth0\" masquerade\n\t}\n}\n",
+        );
+        assert!(nft.active);
+        assert_eq!(nft.rules.len(), 3, "{:?}", nft.rules);
+        assert_eq!(nft.rules[0].target, "inet filter · input");
+        assert_eq!(nft.rules[0].action, "ACCEPT");
+        assert_eq!(nft.rules[1].action, "DROP");
+        let nat = parse_firewall_output(
+            "===BACKEND===\nnftables\n===OUT===\ntable ip nat {\n\tchain post {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tmasquerade\n\t}\n}\n",
+        );
+        assert!(!nat.active, "NAT alone filters nothing");
+        let ipt = parse_firewall_output(
+            "===BACKEND===\niptables\n===OUT===\n-P INPUT DROP\n-P OUTPUT ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n",
+        );
+        assert!(ipt.active);
+        assert_eq!(ipt.rules[2].action, "ACCEPT");
+        assert_eq!(ipt.rules[2].source, "-p tcp -m tcp --dport 22");
+        let open = parse_firewall_output(
+            "===BACKEND===\niptables\n===OUT===\n-P INPUT ACCEPT\n-P FORWARD ACCEPT\n",
+        );
+        assert!(open.available && !open.active);
     }
 
     #[test]

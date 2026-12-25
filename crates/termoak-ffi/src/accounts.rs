@@ -635,6 +635,7 @@ impl TermoakCore {
     /// privacy policy" (`terms_url`/`privacy_url` from `server_info`); the
     /// server records it, with `terms_version` if the app knows it.
     #[uniffi::method(default(invite = None, accept_terms = false, terms_version = None))]
+    #[allow(clippy::too_many_arguments)]
     pub async fn sign_up(
         &self,
         server: ServerChoice,

@@ -584,3 +584,77 @@ async fn session_through_a_network_dialer() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "via-network");
     assert_eq!(used.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+/// The agentless monitor and operations on a real host.
+#[tokio::test(flavor = "multi_thread")]
+async fn monitor_and_operations() {
+    let Some(sshd) = start_sshd() else {
+        eprintln!("sshd not installed: test skipped");
+        return;
+    };
+    let store = Store::open_in_memory(MasterKey::generate()).unwrap();
+    let conn = Connection::connect(&resolved(&sshd, vec![]), &options(&store, new_id()))
+        .await
+        .unwrap();
+
+    let m = termoak_ssh::collect_metrics(&conn).await.unwrap();
+    assert!(m.mem_total_bytes.unwrap_or(0) > 0, "{m:?}");
+    assert!(m.cpu_percent.is_some() && m.uptime_secs.is_some());
+
+    // The port of this very sshd is in the list.
+    let ports = termoak_ssh::list_ports(&conn).await.unwrap();
+    if ports.available {
+        let own = ports.ports.iter().find(|p| p.port == sshd.port);
+        assert!(own.is_some_and(|p| p.local_only), "{ports:?}");
+    }
+    let fw = termoak_ssh::list_firewall(&conn).await.unwrap();
+    assert!(!(fw.available && fw.needs_root), "{fw:?}");
+
+    // Following a file (with a name that needs quoting) loses nothing.
+    let log = sshd.dir.path().join("it's a $(log) file.txt");
+    let path = log.to_str().unwrap();
+    std::fs::write(&log, "one\ntwo\nthree\n").unwrap();
+    let first = termoak_ssh::tail_file_from(&conn, path, 2, None)
+        .await
+        .unwrap();
+    assert_eq!(first.error, None);
+    assert_eq!(first.lines, "two\nthree\n");
+    let more: String = (0..500).map(|i| format!("línea {i}\n")).collect();
+    std::fs::write(&log, format!("one\ntwo\nthree\n{more}")).unwrap();
+    let next = termoak_ssh::tail_file_from(&conn, path, 2, first.next_offset)
+        .await
+        .unwrap();
+    assert_eq!(next.lines, more);
+    assert!(!next.reset);
+    let idle = termoak_ssh::tail_file_from(&conn, path, 2, next.next_offset)
+        .await
+        .unwrap();
+    assert_eq!(
+        (idle.lines.as_str(), idle.next_offset),
+        ("", next.next_offset)
+    );
+    std::fs::write(&log, "rotated\n").unwrap();
+    let reset = termoak_ssh::tail_file_from(&conn, path, 5, idle.next_offset)
+        .await
+        .unwrap();
+    assert_eq!((reset.lines.as_str(), reset.reset), ("rotated\n", true));
+
+    let missing = termoak_ssh::tail_file(&conn, "/nonexistent/x.log", 5)
+        .await
+        .unwrap();
+    assert!(missing.error.unwrap().contains("no such file"));
+    let dir = termoak_ssh::tail_file(&conn, "/etc", 5).await.unwrap();
+    assert!(dir.error.unwrap().contains("not a regular file"));
+
+    // A unit that does not exist: a failure with its reason, not a timeout.
+    let res = termoak_ssh::systemd_action(
+        &conn,
+        "termoak-test-missing.service",
+        termoak_ssh::ServiceAction::Reload,
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(!res.ok && !res.timed_out);
+    conn.disconnect().await;
+}

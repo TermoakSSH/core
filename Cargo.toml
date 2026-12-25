@@ -16,7 +16,7 @@ members = [
 # `vX.Y.Z` git tag of this repository, and the mobile apps include it as a
 # submodule. The CLI has its own version (crates/termoak-cli/Cargo.toml)
 # and is released as cli-vX.Y.Z: scripts/release-local.sh.
-version = "0.8.0-next.1"
+version = "0.8.0-next.6"
 edition = "2024"
 rust-version = "1.89"
 authors = ["Oihalitz <oihalitz@ohz.es>"]
@@ -54,7 +54,14 @@ parking_lot = "0.12"
 
 rusqlite = { version = "0.37", features = ["bundled"] }
 
-russh = { version = "0.63", default-features = false, features = ["flate2", "ring", "rsa"] }
+# Every default algorithm (they are features since 0.64), with ring instead of
+# aws-lc-rs. Without kex-sntrup: its only implementation is a pre-release.
+russh = { version = "0.67", default-features = false, features = [
+    "flate2", "ring",
+    "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
+    "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp",
+    "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1",
+] }
 russh-sftp = "3"
 
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "gzip", "http2"] }
