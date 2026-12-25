@@ -28,6 +28,7 @@ pub mod config;
 pub mod diff;
 pub mod engine;
 pub mod error;
+mod event_log;
 pub mod hosts;
 pub mod mcp;
 pub mod mcp_http;

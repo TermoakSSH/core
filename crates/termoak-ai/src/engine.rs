@@ -7,7 +7,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -27,6 +26,7 @@ use crate::agent::{AgentHooks, AgentOutcome, AgentRun, PLAN_PROMPT, SYSTEM_PROMP
 use crate::approval::{ApprovalDecision, ApprovalPreview};
 use crate::config::{AiConfig, Driver, split_spec};
 use crate::error::AiError;
+use crate::event_log::EventLog;
 use crate::message::{Message, Part, Usage};
 use crate::policy::{PermissionMode, Verdict, decide};
 use crate::pricing::{
@@ -392,7 +392,7 @@ pub struct AiEngine {
     registry: Registry,
     tools: ToolRuntime,
     live: Mutex<HashMap<Id, Arc<LiveTask>>>,
-    seqs: Mutex<HashMap<Id, Arc<AtomicI64>>>,
+    events: Arc<EventLog>,
     bus: broadcast::Sender<UserEvent>,
     mcp_tokens: Mutex<HashMap<String, McpGrant>>,
     mcp_url: Mutex<Option<String>>,
@@ -482,9 +482,9 @@ impl AiEngine {
         Ok(Arc::new(Self {
             tools,
             registry,
+            events: EventLog::new(store.clone()),
             store,
             live: Mutex::new(HashMap::new()),
-            seqs: Mutex::new(HashMap::new()),
             bus,
             mcp_tokens: Mutex::new(HashMap::new()),
             mcp_url: Mutex::new(None),
@@ -736,33 +736,11 @@ impl AiEngine {
         self.registry.list().await
     }
 
-    fn seq_counter(&self, task: Id, start: i64) -> Arc<AtomicI64> {
-        self.seqs
-            .lock()
-            .entry(task)
-            .or_insert_with(|| Arc::new(AtomicI64::new(start)))
-            .clone()
-    }
-
     /// Publishes an event (and persists it if applicable).
     fn publish(&self, owner: Id, task_id: Id, event: TaskEvent) {
         let seq = if event.persisted() {
-            let counter = self.seq_counter(task_id, 0);
-            let seq = counter.fetch_add(1, Ordering::SeqCst) + 1;
-            let store = self.store.clone();
-            let row = AiEventRow {
-                task_id,
-                seq,
-                kind: event.kind().to_string(),
-                data: serde_json::to_value(&event).unwrap_or(Value::Null),
-                created_at: now_ms(),
-            };
-            tokio::spawn(async move {
-                if let Err(e) = store.ai_append_event(row).await {
-                    tracing::warn!(error = %e, "could not save the AI event");
-                }
-            });
-            seq
+            let data = serde_json::to_value(&event).unwrap_or(Value::Null);
+            self.events.add(task_id, event.kind(), data)
         } else {
             0
         };
@@ -1187,6 +1165,14 @@ impl AiEngine {
         row.finished_at = None;
         row.updated_at = now_ms();
         self.store.ai_update_task(row.clone()).await?;
+        self.events.resume(row.id).await;
+        self.publish(
+            row.owner_id,
+            row.id,
+            TaskEvent::Status {
+                status: TaskStatus::Queued,
+            },
+        );
         Ok(())
     }
 
@@ -1200,6 +1186,7 @@ impl AiEngine {
         row.error = None;
         row.finished_at = None;
         self.store.ai_update_task(row.clone()).await?;
+        self.events.resume(row.id).await;
         self.publish(
             row.owner_id,
             row.id,
@@ -1306,26 +1293,12 @@ impl AiEngine {
         live
     }
 
-    /// Initializes the event sequence of a task from what is already saved.
-    async fn init_seq(&self, task: Id) {
-        let last = self
-            .store
-            .ai_events_since(task, 0)
-            .await
-            .ok()
-            .and_then(|v| v.last().map(|e| e.seq))
-            .unwrap_or(0);
-        self.seqs
-            .lock()
-            .insert(task, Arc::new(AtomicI64::new(last)));
-    }
-
     fn spawn(self: &Arc<Self>, row: AiTaskRow) {
         let ctx: TaskContext = serde_json::from_value(row.context.clone()).unwrap_or_default();
         let live = self.make_live(&row, &ctx, CancellationToken::new());
         let engine = self.clone();
         tokio::spawn(async move {
-            engine.init_seq(row.id).await;
+            engine.events.resume(row.id).await;
             if ctx.fan_out {
                 engine.run_fan_out(live, row, ctx).await;
             } else {
@@ -1376,7 +1349,7 @@ impl AiEngine {
                     s = slots.acquire_owned() => s.ok(),
                     _ = clive.cancel.cancelled() => None,
                 };
-                engine.init_seq(crow.id).await;
+                engine.events.resume(crow.id).await;
                 let id = crow.id;
                 match slot {
                     Some(_slot) => engine.clone().run(clive, crow, cctx).await,
@@ -1977,6 +1950,7 @@ impl AiEngine {
 
     pub async fn events(&self, owner: Id, id: Id, after: i64) -> Result<Vec<AiEventRow>, AiError> {
         self.store.ai_task(owner, id).await?;
+        self.events.flush().await;
         Ok(self.store.ai_events_since(id, after).await?)
     }
 
@@ -1992,12 +1966,13 @@ impl AiEngine {
                 "cancel the task before deleting it".into(),
             ));
         }
+        self.events.flush().await;
         for child in ctx.children.iter().map(|c| c.task_id) {
             let _ = self.store.ai_delete_task(owner, child).await;
-            self.seqs.lock().remove(&child);
+            self.events.forget(child);
         }
         self.store.ai_delete_task(owner, id).await?;
-        self.seqs.lock().remove(&id);
+        self.events.forget(id);
         Ok(())
     }
 

@@ -108,6 +108,17 @@ pub struct SystemdUnit {
     pub description: String,
 }
 
+impl SystemdUnit {
+    /// Place in a list: failed, at work, stopped.
+    fn rank(&self) -> u8 {
+        match self.active_state.as_str() {
+            "failed" => 0,
+            "active" | "activating" | "reloading" | "deactivating" => 1,
+            _ => 2,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemdSummary {
     pub available: bool,
@@ -746,6 +757,8 @@ pub fn parse_systemd_list(stdout: &str, stderr: &str, exit_code: i32) -> Systemd
             });
         }
     }
+    // What needs attention first, then what runs: a host has hundreds.
+    units.sort_by(|a, b| (a.rank(), &a.name).cmp(&(b.rank(), &b.name)));
     let err = if exit_code != 0 && !stderr.trim().is_empty() {
         Some(stderr.trim().to_string())
     } else {
@@ -1414,15 +1427,14 @@ mod tests {
         assert_eq!(docker.containers[0].state, "running");
 
         let sd = parse_systemd_list(
-            "===OK===\nnginx.service loaded active running A high performance web server\nfailed.service loaded failed failed Broken daemon\n",
+            "===OK===\nnginx.service loaded active running A high performance web server\na.service loaded inactive dead Idle\nfailed.service loaded failed failed Broken daemon\n",
             "",
             0,
         );
         assert!(sd.available);
-        assert_eq!(sd.units.len(), 2);
-        assert_eq!(sd.units[0].name, "nginx.service");
-        assert_eq!(sd.units[0].description, "A high performance web server");
-        assert_eq!(sd.units[1].active_state, "failed");
+        let names: Vec<&str> = sd.units.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(names, ["failed.service", "nginx.service", "a.service"]);
+        assert_eq!(sd.units[1].description, "A high performance web server");
     }
 
     #[test]

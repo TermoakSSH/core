@@ -4098,7 +4098,7 @@ dependencies = [
 
 [[package]]
 name = "termoak-ai"
-version = "0.8.0-next.6"
+version = "0.8.0-next.7"
 dependencies = [
  "async-trait",
  "axum",
@@ -4149,7 +4149,7 @@ dependencies = [
 
 [[package]]
 name = "termoak-client"
-version = "0.8.0-next.6"
+version = "0.8.0-next.7"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4180,7 +4180,7 @@ dependencies = [
 
 [[package]]
 name = "termoak-core"
-version = "0.8.0-next.6"
+version = "0.8.0-next.7"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -4213,7 +4213,7 @@ dependencies = [
 
 [[package]]
 name = "termoak-ffi"
-version = "0.8.0-next.6"
+version = "0.8.0-next.7"
 dependencies = [
  "alacritty_terminal",
  "async-trait",
@@ -4244,7 +4244,7 @@ dependencies = [
 
 [[package]]
 name = "termoak-ssh"
-version = "0.8.0-next.6"
+version = "0.8.0-next.7"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4268,7 +4268,7 @@ dependencies = [
 
 [[package]]
 name = "termoak-update"
-version = "0.8.0-next.6"
+version = "0.8.0-next.7"
 dependencies = [
  "axum",
  "base64 0.22.1",

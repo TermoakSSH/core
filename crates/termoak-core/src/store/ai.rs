@@ -303,6 +303,18 @@ impl Store {
         .await
     }
 
+    /// Number of the last event saved of a task (0: none).
+    pub async fn ai_last_event_seq(&self, task_id: Id) -> Result<i64> {
+        self.call(move |c, _| {
+            Ok(c.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM ai_events WHERE task_id = ?1",
+                params![task_id.to_string()],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+    }
+
     pub async fn ai_events_since(&self, task_id: Id, after_seq: i64) -> Result<Vec<AiEventRow>> {
         self.call(move |c, _| {
             let mut stmt = c.prepare(
