@@ -12,6 +12,7 @@ use russh::keys::ssh_key::{
     Algorithm, Certificate, EcdsaCurve, HashAlg, LineEnding, PrivateKey, PublicKey, SshSig,
 };
 use sha2::{Digest, Sha256};
+use termoak_core::access::HostCaTrust;
 use zeroize::Zeroizing;
 
 use crate::error::{Result, SshError};
@@ -168,6 +169,107 @@ pub fn sign_user_certificate(
     b.comment(cert.key_id.clone()).map_err(err)?;
     let signed = b.sign(&ca).map_err(err)?;
     Ok(signed.to_openssh().map_err(err)?.trim().to_string())
+}
+
+/// What goes in a host certificate.
+#[derive(Debug, Clone)]
+pub struct HostCertificate {
+    pub serial: u64,
+    pub key_id: String,
+    /// Names and addresses of the host
+    /// (`termoak_core::access::host_principals`).
+    pub principals: Vec<String>,
+    /// Unix seconds.
+    pub valid_after: u64,
+    pub valid_before: u64,
+}
+
+/// Signs a host's public key with the host CA private key. Returns the
+/// certificate line (`ssh_host_ed25519_key-cert.pub`).
+pub fn sign_host_certificate(
+    ca_private: &str,
+    host_key: &PublicKey,
+    cert: &HostCertificate,
+) -> Result<String> {
+    let ca = PrivateKey::from_openssh(ca_private.trim()).map_err(err)?;
+    if cert.principals.is_empty() {
+        return Err(SshError::Key("a host certificate needs names".into()));
+    }
+    let nonce: [u8; 32] = rand::random();
+    let mut b = Builder::new(
+        nonce.to_vec(),
+        host_key.key_data().clone(),
+        cert.valid_after,
+        cert.valid_before,
+    )
+    .map_err(err)?;
+    b.serial(cert.serial).map_err(err)?;
+    b.cert_type(CertType::Host).map_err(err)?;
+    b.key_id(cert.key_id.clone()).map_err(err)?;
+    for p in &cert.principals {
+        b.valid_principal(p.clone()).map_err(err)?;
+    }
+    b.comment(cert.key_id.clone()).map_err(err)?;
+    let signed = b.sign(&ca).map_err(err)?;
+    Ok(signed.to_openssh().map_err(err)?.trim().to_string())
+}
+
+/// What a host certificate is worth for one connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostCertCheck {
+    /// It proves the host is `address`: fingerprint of the CA.
+    Trusted(String),
+    /// The CA took it back: do not connect.
+    Revoked,
+    /// It proves nothing here (why); the key it holds may still be known.
+    Ignored(&'static str),
+}
+
+/// Checks the certificate a host presented for a connection to `address`
+/// (`now` in Unix seconds) against the CA of its vault.
+pub fn check_host_certificate(
+    trust: &HostCaTrust,
+    cert: &Certificate,
+    address: &str,
+    now: u64,
+) -> HostCertCheck {
+    use HostCertCheck::*;
+    if cert.cert_type() != CertType::Host {
+        return Ignored("it is not a host certificate");
+    }
+    let ca = PublicKey::from(cert.signature_key().clone());
+    let trusted = trust
+        .keys
+        .iter()
+        .filter_map(|k| parse_public_key(k).ok())
+        .any(|k| k.key_data() == ca.key_data());
+    if !trusted {
+        return Ignored("another authority signed it");
+    }
+    if cert.verify_signature().is_err() {
+        return Ignored("its signature is not valid");
+    }
+    let key = fingerprint(&PublicKey::from(cert.public_key().clone()));
+    if trust.revoked_keys.contains(&key)
+        || i64::try_from(cert.serial()).is_ok_and(|s| trust.revoked_serials.contains(&s))
+    {
+        return Revoked;
+    }
+    if now < cert.valid_after() || now >= cert.valid_before() {
+        return Ignored("it is not valid at this time");
+    }
+    if !cert.critical_options().is_empty() {
+        return Ignored("it has options this version does not know");
+    }
+    let address = address.trim().trim_start_matches('[').trim_end_matches(']');
+    if !cert
+        .valid_principals()
+        .iter()
+        .any(|p| p.eq_ignore_ascii_case(address))
+    {
+        return Ignored("it is for another name");
+    }
+    Trusted(fingerprint(&ca))
 }
 
 /// What a certificate says (for the apps and checks).

@@ -65,6 +65,10 @@ pub struct ResolvedHost {
     /// certificate); a client needs the vault unlocked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub e2ee_locked: bool,
+    /// Whose host certificates to trust for this hop (its vault's host CA,
+    /// 0.8). `None`: known hosts only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_ca: Option<crate::access::HostCaTrust>,
 }
 
 /// Private network ready to use (by the server's `termoak-netd`).
@@ -645,9 +649,18 @@ impl Store {
             None => None,
         };
 
+        // Only the CA of the vault the host lives in vouches for it.
+        let host_ca = match scope {
+            Scope::Vault { vault: Some(v), .. } if !host_fb && host.protocol.is_ssh() => {
+                self.host_ca_trust(v).await?
+            }
+            _ => None,
+        };
+
         Ok(ResolvedHost {
             port,
             proxy,
+            host_ca,
             network,
             group_name,
             host,

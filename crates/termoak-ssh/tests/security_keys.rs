@@ -150,6 +150,7 @@ fn target(sshd: &Sshd, key: &KeyMaterial, certificate: Option<String>) -> Resolv
         network: None,
         group_name: None,
         e2ee_locked: false,
+        host_ca: None,
     }
 }
 

@@ -919,6 +919,23 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (integration_id, external_id)
     );
     "#,
+    // v18: access requests that need several approvals, and certificates
+    // signed for hosts (`ssh_cas.kind = 'host'`) kept to show and install
+    // them again (docs-next/TEAMS-SECURITY.md §4.10, §5.3b).
+    r#"
+    ALTER TABLE access_requests ADD COLUMN approvals_needed INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE access_approvals (
+        request_id    TEXT NOT NULL,
+        user_id       TEXT NOT NULL,
+        minutes       INTEGER NOT NULL,
+        reason        TEXT,
+        self_approved INTEGER NOT NULL DEFAULT 0,
+        created_at    INTEGER NOT NULL,
+        PRIMARY KEY (request_id, user_id)
+    );
+    ALTER TABLE ssh_certs ADD COLUMN certificate TEXT;
+    CREATE INDEX ssh_certs_host ON ssh_certs(host_id, purpose);
+    "#,
 ];
 
 /// Schema version of the latest migration.

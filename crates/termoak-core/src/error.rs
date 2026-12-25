@@ -151,6 +151,15 @@ pub mod codes {
     /// A session closed because its access window ended or was revoked.
     pub const ACCESS_EXPIRED: &str = "access_expired";
     pub const ACCESS_REVOKED: &str = "access_revoked";
+    // 0.8 phase E.
+    /// Fewer people could approve than the policy asks for (detail:
+    /// `eligible`, `needed`).
+    pub const ACCESS_NOT_ENOUGH_APPROVERS: &str = "access_not_enough_approvers";
+    pub const ACCESS_ALREADY_APPROVED: &str = "access_already_approved";
+    /// The host presented a certificate or key its CA revoked.
+    pub const HOST_CERTIFICATE_REVOKED: &str = "host_certificate_revoked";
+    /// The server could not read the host's public key.
+    pub const HOST_KEY_UNREADABLE: &str = "host_key_unreadable";
 
     // End-to-end encrypted vaults (0.7 phase 5a, docs/E2EE-SSO-AUDIT.md §2).
     /// The secret is end-to-end encrypted and this device (or the server)

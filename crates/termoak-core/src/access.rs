@@ -218,6 +218,24 @@ pub struct VaultPolicy {
     pub access_policies: bool,
     /// The vault's owner (team or user) has an active SSH CA.
     pub certificates: bool,
+    /// The CA that vouches for the hosts of this vault (0.8, §4.10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_ca: Option<HostCaTrust>,
+}
+
+/// Whose host certificates are trusted for the hosts of a vault, and which
+/// were revoked (public data).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(default)]
+pub struct HostCaTrust {
+    /// Host CA public keys (OpenSSH lines): the active one and those a
+    /// rotation still publishes.
+    pub keys: Vec<String>,
+    /// Serials of revoked certificates that have not expired yet.
+    pub revoked_serials: Vec<i64>,
+    /// `SHA256:…` of revoked host keys.
+    pub revoked_keys: Vec<String>,
 }
 
 impl Default for VaultPolicy {
@@ -232,6 +250,7 @@ impl Default for VaultPolicy {
             require_2fa: false,
             access_policies: false,
             certificates: false,
+            host_ca: None,
         }
     }
 }
@@ -296,6 +315,9 @@ impl AccessTargetKind {
 /// Longest access window a policy may allow (7 days).
 pub const MAX_ACCESS_MINUTES: u32 = 10_080;
 
+/// Most people a policy may ask to approve one request.
+pub const MAX_APPROVALS_NEEDED: u32 = 10;
+
 /// Rules for a host, a group (its hosts) or a whole vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -309,6 +331,11 @@ pub struct AccessPolicy {
     pub max_minutes: u32,
     /// A pending request expires after this many minutes.
     pub request_ttl_minutes: u32,
+    /// How many different people must approve (1-10, 0.8). Absent: one; in
+    /// a change, what the policy already had (an older app does not send
+    /// it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals_needed: Option<u32>,
     /// The requester may approve their own request if they are an approver
     /// (single-person teams).
     pub allow_self_approval: bool,
@@ -333,6 +360,7 @@ impl Default for AccessPolicy {
             approvers: Vec::new(),
             max_minutes: 60,
             request_ttl_minutes: 240,
+            approvals_needed: None,
             allow_self_approval: false,
             require_for_managers: false,
             principals: None,
@@ -346,7 +374,19 @@ impl Default for AccessPolicy {
 }
 
 impl AccessPolicy {
+    /// How many people must approve a request.
+    pub fn needed(&self) -> u32 {
+        self.approvals_needed.unwrap_or(1).max(1)
+    }
+
     pub fn validate(&self) -> Result<()> {
+        if let Some(n) = self.approvals_needed
+            && !(1..=MAX_APPROVALS_NEEDED).contains(&n)
+        {
+            return Err(CoreError::Invalid(format!(
+                "approvals_needed must be 1-{MAX_APPROVALS_NEEDED}"
+            )));
+        }
         if self.max_minutes == 0 || self.max_minutes > MAX_ACCESS_MINUTES {
             return Err(CoreError::Invalid(format!(
                 "max_minutes must be 1-{MAX_ACCESS_MINUTES}"
@@ -441,6 +481,26 @@ impl AccessRequestStatus {
     }
 }
 
+/// One person's approval of an access request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AccessApproval {
+    pub user_id: Uuid,
+    #[serde(default)]
+    pub name: String,
+    /// Window this person approved.
+    pub minutes: u32,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub created_at: i64,
+    #[serde(default)]
+    pub self_approved: bool,
+}
+
+fn one() -> u32 {
+    1
+}
+
 /// A member's request for temporary access.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -478,6 +538,12 @@ pub struct AccessRequest {
     pub ends_at: Option<i64>,
     #[serde(default)]
     pub self_approved: bool,
+    /// How many people must approve it (0.8; one from older servers).
+    #[serde(default = "one")]
+    pub approvals_needed: u32,
+    /// Who approved so far, in order (0.8).
+    #[serde(default)]
+    pub approvals: Vec<AccessApproval>,
     /// Approved and inside its window right now (computed).
     #[serde(default)]
     pub active: bool,
@@ -616,7 +682,7 @@ pub struct IssuedCertificate {
     pub request_id: Option<Uuid>,
     #[serde(default)]
     pub device_id: Option<Uuid>,
-    /// `device`, `server` or `credentials`.
+    /// `device`, `server`, `credentials` or `host` (a host certificate).
     pub purpose: String,
     pub key_fingerprint: String,
     pub key_id: String,
@@ -630,6 +696,45 @@ pub struct IssuedCertificate {
     pub revoked_by: Option<Uuid>,
     #[serde(default)]
     pub revoke_reason: Option<String>,
+    /// The certificate itself (host certificates only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+}
+
+/// Longest validity of a host certificate, in days (5 years).
+pub const MAX_HOST_CERT_DAYS: u32 = 1825;
+
+/// Names in a host certificate: the host's address and the extra ones,
+/// lowercase and without duplicates. Names or IP addresses, no wildcards.
+pub fn host_principals(address: &str, extra: &[String]) -> Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for p in std::iter::once(address).chain(extra.iter().map(String::as_str)) {
+        let p = p
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_ascii_lowercase();
+        if p.is_empty() {
+            continue;
+        }
+        let valid = p.len() <= 253
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'));
+        if !valid {
+            return Err(CoreError::Invalid(format!(
+                "\"{p}\" is not a host name or an IP address"
+            )));
+        }
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    if out.is_empty() || out.len() > MAX_PRINCIPALS {
+        return Err(CoreError::Invalid(format!(
+            "a host certificate needs 1-{MAX_PRINCIPALS} names"
+        )));
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------

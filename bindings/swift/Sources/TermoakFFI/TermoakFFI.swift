@@ -16196,6 +16196,81 @@ public func FfiConverterTypeTransferListener_lower(_ value: TransferListener) ->
 
 
 /**
+ * One person's approval of a request.
+ */
+public struct AccessApprovalInfo: Equatable, Hashable {
+    public var userId: String
+    public var name: String
+    /**
+     * Window this person approved.
+     */
+    public var minutes: UInt32
+    public var reason: String?
+    public var createdAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(userId: String, name: String, 
+        /**
+         * Window this person approved.
+         */minutes: UInt32, reason: String?, createdAt: Int64) {
+        self.userId = userId
+        self.name = name
+        self.minutes = minutes
+        self.reason = reason
+        self.createdAt = createdAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccessApprovalInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccessApprovalInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccessApprovalInfo {
+        return
+            try AccessApprovalInfo(
+                userId: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                minutes: FfiConverterUInt32.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccessApprovalInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.userId, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt32.write(value.minutes, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccessApprovalInfo_lift(_ buf: RustBuffer) throws -> AccessApprovalInfo {
+    return try FfiConverterTypeAccessApprovalInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccessApprovalInfo_lower(_ value: AccessApprovalInfo) -> RustBuffer {
+    return FfiConverterTypeAccessApprovalInfo.lower(value)
+}
+
+
+/**
  * Rules for a host, a group or a vault.
  */
 public struct AccessPolicyInfo: Equatable, Hashable {
@@ -16214,13 +16289,22 @@ public struct AccessPolicyInfo: Equatable, Hashable {
     public var sourceAddress: String?
     public var forceCommand: String?
     public var recordSessions: Bool
+    /**
+     * How many different people must approve (1-10). `None`: one, or what
+     * the policy already has when it is saved again.
+     */
+    public var approvalsNeeded: UInt32?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(mode: AccessMode, 
         /**
          * User ids; empty: the vault's managers.
-         */approvers: [String] = [], maxMinutes: UInt32 = UInt32(60), requestTtlMinutes: UInt32 = UInt32(240), allowSelfApproval: Bool = false, requireForManagers: Bool = false, principals: [String]? = nil, certTtlMinutes: UInt32? = nil, extensions: [String]? = nil, sourceAddress: String? = nil, forceCommand: String? = nil, recordSessions: Bool = false) {
+         */approvers: [String] = [], maxMinutes: UInt32 = UInt32(60), requestTtlMinutes: UInt32 = UInt32(240), allowSelfApproval: Bool = false, requireForManagers: Bool = false, principals: [String]? = nil, certTtlMinutes: UInt32? = nil, extensions: [String]? = nil, sourceAddress: String? = nil, forceCommand: String? = nil, recordSessions: Bool = false, 
+        /**
+         * How many different people must approve (1-10). `None`: one, or what
+         * the policy already has when it is saved again.
+         */approvalsNeeded: UInt32? = nil) {
         self.mode = mode
         self.approvers = approvers
         self.maxMinutes = maxMinutes
@@ -16233,6 +16317,7 @@ public struct AccessPolicyInfo: Equatable, Hashable {
         self.sourceAddress = sourceAddress
         self.forceCommand = forceCommand
         self.recordSessions = recordSessions
+        self.approvalsNeeded = approvalsNeeded
     }
 
     
@@ -16262,7 +16347,8 @@ public struct FfiConverterTypeAccessPolicyInfo: FfiConverterRustBuffer {
                 extensions: FfiConverterOptionSequenceString.read(from: &buf), 
                 sourceAddress: FfiConverterOptionString.read(from: &buf), 
                 forceCommand: FfiConverterOptionString.read(from: &buf), 
-                recordSessions: FfiConverterBool.read(from: &buf)
+                recordSessions: FfiConverterBool.read(from: &buf), 
+                approvalsNeeded: FfiConverterOptionUInt32.read(from: &buf)
         )
     }
 
@@ -16279,6 +16365,7 @@ public struct FfiConverterTypeAccessPolicyInfo: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.sourceAddress, into: &buf)
         FfiConverterOptionString.write(value.forceCommand, into: &buf)
         FfiConverterBool.write(value.recordSessions, into: &buf)
+        FfiConverterOptionUInt32.write(value.approvalsNeeded, into: &buf)
     }
 }
 
@@ -16413,6 +16500,14 @@ public struct AccessRequestInfo: Equatable, Hashable {
      * You may approve or deny it (pending) / revoke it (active).
      */
     public var canDecide: Bool
+    /**
+     * How many people must approve it.
+     */
+    public var approvalsNeeded: UInt32
+    /**
+     * Who approved so far.
+     */
+    public var approvals: [AccessApprovalInfo]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -16428,7 +16523,13 @@ public struct AccessRequestInfo: Equatable, Hashable {
          */active: Bool, 
         /**
          * You may approve or deny it (pending) / revoke it (active).
-         */canDecide: Bool) {
+         */canDecide: Bool, 
+        /**
+         * How many people must approve it.
+         */approvalsNeeded: UInt32 = UInt32(1), 
+        /**
+         * Who approved so far.
+         */approvals: [AccessApprovalInfo] = []) {
         self.id = id
         self.vaultId = vaultId
         self.targetKind = targetKind
@@ -16451,6 +16552,8 @@ public struct AccessRequestInfo: Equatable, Hashable {
         self.selfApproved = selfApproved
         self.active = active
         self.canDecide = canDecide
+        self.approvalsNeeded = approvalsNeeded
+        self.approvals = approvals
     }
 
     
@@ -16490,7 +16593,9 @@ public struct FfiConverterTypeAccessRequestInfo: FfiConverterRustBuffer {
                 endsAt: FfiConverterOptionInt64.read(from: &buf), 
                 selfApproved: FfiConverterBool.read(from: &buf), 
                 active: FfiConverterBool.read(from: &buf), 
-                canDecide: FfiConverterBool.read(from: &buf)
+                canDecide: FfiConverterBool.read(from: &buf), 
+                approvalsNeeded: FfiConverterUInt32.read(from: &buf), 
+                approvals: FfiConverterSequenceTypeAccessApprovalInfo.read(from: &buf)
         )
     }
 
@@ -16517,6 +16622,8 @@ public struct FfiConverterTypeAccessRequestInfo: FfiConverterRustBuffer {
         FfiConverterBool.write(value.selfApproved, into: &buf)
         FfiConverterBool.write(value.active, into: &buf)
         FfiConverterBool.write(value.canDecide, into: &buf)
+        FfiConverterUInt32.write(value.approvalsNeeded, into: &buf)
+        FfiConverterSequenceTypeAccessApprovalInfo.write(value.approvals, into: &buf)
     }
 }
 
@@ -20773,6 +20880,11 @@ public struct ConnectionDetails: Equatable, Hashable {
      * Jumps traversed (labels), in order.
      */
     public var via: [String]
+    /**
+     * Fingerprint of the certificate authority that vouched for the
+     * server's key. `None`: known hosts did.
+     */
+    public var serverCa: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -20782,7 +20894,11 @@ public struct ConnectionDetails: Equatable, Hashable {
          */banner: String?, 
         /**
          * Jumps traversed (labels), in order.
-         */via: [String]) {
+         */via: [String], 
+        /**
+         * Fingerprint of the certificate authority that vouched for the
+         * server's key. `None`: known hosts did.
+         */serverCa: String? = nil) {
         self.label = label
         self.address = address
         self.port = port
@@ -20791,6 +20907,7 @@ public struct ConnectionDetails: Equatable, Hashable {
         self.serverFingerprint = serverFingerprint
         self.banner = banner
         self.via = via
+        self.serverCa = serverCa
     }
 
     
@@ -20816,7 +20933,8 @@ public struct FfiConverterTypeConnectionDetails: FfiConverterRustBuffer {
                 serverKeyType: FfiConverterOptionString.read(from: &buf), 
                 serverFingerprint: FfiConverterOptionString.read(from: &buf), 
                 banner: FfiConverterOptionString.read(from: &buf), 
-                via: FfiConverterSequenceString.read(from: &buf)
+                via: FfiConverterSequenceString.read(from: &buf), 
+                serverCa: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -20829,6 +20947,7 @@ public struct FfiConverterTypeConnectionDetails: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.serverFingerprint, into: &buf)
         FfiConverterOptionString.write(value.banner, into: &buf)
         FfiConverterSequenceString.write(value.via, into: &buf)
+        FfiConverterOptionString.write(value.serverCa, into: &buf)
     }
 }
 
@@ -23636,7 +23755,7 @@ public struct IssuedCertificateInfo: Equatable, Hashable {
     public var vaultId: String?
     public var requestId: String?
     /**
-     * `device`, `server` or `credentials`.
+     * `device`, `server`, `credentials` or `host`.
      */
     public var purpose: String
     public var keyFingerprint: String
@@ -23652,7 +23771,7 @@ public struct IssuedCertificateInfo: Equatable, Hashable {
     // declare one manually.
     public init(serial: Int64, userId: String, userEmail: String?, hostId: String?, vaultId: String?, requestId: String?, 
         /**
-         * `device`, `server` or `credentials`.
+         * `device`, `server`, `credentials` or `host`.
          */purpose: String, keyFingerprint: String, keyId: String, principals: [String], validAfter: Int64, validBefore: Int64, createdAt: Int64, revokedAt: Int64?, revokeReason: String?) {
         self.serial = serial
         self.userId = userId
@@ -40204,6 +40323,31 @@ fileprivate struct FfiConverterSequenceTypeActiveForward: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeActiveForward.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAccessApprovalInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [AccessApprovalInfo]
+
+    public static func write(_ value: [AccessApprovalInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccessApprovalInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccessApprovalInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccessApprovalInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccessApprovalInfo.read(from: &buf))
         }
         return seq
     }

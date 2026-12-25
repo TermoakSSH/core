@@ -11,8 +11,8 @@ use zeroize::Zeroizing;
 
 use super::{Store, parse_id, parse_opt_id};
 use crate::access::{
-    AccessPolicy, AccessPolicyRecord, AccessRequest, AccessRequestStatus, AccessTargetKind, CaInfo,
-    CaStatus, IssuedCertificate, TeamPolicy,
+    AccessApproval, AccessPolicy, AccessPolicyRecord, AccessRequest, AccessRequestStatus,
+    AccessTargetKind, CaInfo, CaStatus, HostCaTrust, IssuedCertificate, TeamPolicy, VaultPolicy,
 };
 use crate::error::{CoreError, Result, codes};
 use crate::time::now_ms;
@@ -36,6 +36,74 @@ impl CaOwner {
         match self {
             CaOwner::Team(_) => "owner_team_id",
             CaOwner::User(_) => "owner_user_id",
+        }
+    }
+}
+
+/// What a CA signs: each owner has at most one active CA of each kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CaKind {
+    /// Certificates people log in with.
+    #[default]
+    User,
+    /// Certificates hosts identify themselves with (0.8).
+    Host,
+}
+
+impl CaKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            CaKind::User => "user",
+            CaKind::Host => "host",
+        }
+    }
+}
+
+/// One of the CAs of an owner. A plain [`CaOwner`] is its user CA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CaRef {
+    pub owner: CaOwner,
+    pub kind: CaKind,
+}
+
+impl From<CaOwner> for CaRef {
+    fn from(owner: CaOwner) -> Self {
+        CaRef {
+            owner,
+            kind: CaKind::User,
+        }
+    }
+}
+
+impl CaOwner {
+    /// This owner's host CA.
+    pub fn hosts(self) -> CaRef {
+        CaRef {
+            owner: self,
+            kind: CaKind::Host,
+        }
+    }
+}
+
+impl CaRef {
+    /// `ssh_cas` rows of this CA; the owner's id is the parameter `n`.
+    fn filter(self, n: &str) -> String {
+        format!(
+            "{} = {n} AND kind = '{}'",
+            self.owner.column(),
+            self.kind.as_str()
+        )
+    }
+
+    fn id(self) -> String {
+        self.owner.id().to_string()
+    }
+
+    /// Owner of the revoked keys of this CA (`ssh_revoked_keys.owner_id`).
+    fn keys_owner(self) -> String {
+        match self.kind {
+            CaKind::User => self.id(),
+            CaKind::Host => format!("{}/host", self.owner.id()),
         }
     }
 }
@@ -70,16 +138,28 @@ pub struct NewCert {
 #[derive(Debug, Clone, Copy)]
 pub enum CertSelector {
     Serial(i64),
-    /// Every unexpired certificate of a user from this owner's CAs.
+    /// Every unexpired certificate a user can log in with from this
+    /// owner's CAs (not the ones they signed for hosts).
     User(Id),
     /// Every certificate issued under an access request.
     Request(Id),
 }
 
+/// Someone's approval of an access request (who may do it is checked by
+/// the caller).
+#[derive(Debug, Clone)]
+pub struct NewApproval {
+    pub by: Id,
+    pub minutes: u32,
+    pub reason: Option<String>,
+    pub self_approved: bool,
+}
+
 /// Filter of a certificate listing.
 #[derive(Debug, Clone, Default)]
 pub struct CertFilter {
-    pub owner: Option<CaOwner>,
+    /// Issued by this CA. `None`: by any user CA.
+    pub owner: Option<CaRef>,
     pub user: Option<Id>,
     pub active_only: bool,
     pub limit: usize,
@@ -131,7 +211,8 @@ fn map_ca(r: &rusqlite::Row<'_>) -> rusqlite::Result<CaInfo> {
 
 const CERT_COLUMNS: &str = "c.serial, c.ca_id, c.user_id, u.email, c.vault_id, c.host_id, \
      c.request_id, c.device_id, c.purpose, c.key_fingerprint, c.key_id, c.principals, \
-     c.valid_after, c.valid_before, c.created_at, c.revoked_at, c.revoked_by, c.revoke_reason";
+     c.valid_after, c.valid_before, c.created_at, c.revoked_at, c.revoked_by, c.revoke_reason, \
+     c.certificate";
 
 fn map_cert(r: &rusqlite::Row<'_>) -> rusqlite::Result<IssuedCertificate> {
     let principals: String = r.get(11)?;
@@ -154,13 +235,20 @@ fn map_cert(r: &rusqlite::Row<'_>) -> rusqlite::Result<IssuedCertificate> {
         revoked_at: r.get(15)?,
         revoked_by: parse_opt_id(r.get(16)?)?,
         revoke_reason: r.get(17)?,
+        certificate: r.get(18)?,
     })
 }
 
 const REQUEST_COLUMNS: &str = "r.id, r.vault_id, r.target_kind, r.target_id, r.target_label, \
      r.requester_id, COALESCE(u.name, ''), COALESCE(u.email, ''), r.reason, r.minutes, r.status, \
      r.created_at, r.expires_at, r.decided_by, d.name, r.decided_at, r.decision_reason, \
-     r.starts_at, r.ends_at, r.self_approved";
+     r.starts_at, r.ends_at, r.self_approved, r.approvals_needed, \
+     (SELECT json_group_array(json(j)) FROM (
+         SELECT json_object('user_id', a.user_id, 'name', COALESCE(NULLIF(au.name, ''), au.email, ''),
+                            'minutes', a.minutes, 'reason', a.reason, 'created_at', a.created_at,
+                            'self_approved', json(iif(a.self_approved, 'true', 'false'))) AS j
+         FROM access_approvals a LEFT JOIN users au ON au.id = a.user_id
+         WHERE a.request_id = r.id ORDER BY a.created_at, a.rowid))";
 
 const REQUEST_FROM: &str = "FROM access_requests r
      LEFT JOIN users u ON u.id = r.requester_id
@@ -188,6 +276,9 @@ fn map_request(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccessRequest> {
         starts_at: r.get(17)?,
         ends_at: r.get(18)?,
         self_approved: r.get::<_, i64>(19)? != 0,
+        approvals_needed: r.get(20)?,
+        approvals: serde_json::from_str::<Vec<AccessApproval>>(&r.get::<_, String>(21)?)
+            .unwrap_or_default(),
         active: false,
     };
     req.active = req.is_active(now_ms());
@@ -375,16 +466,17 @@ impl Store {
     // ----- Certificate authorities -----
 
     /// Creates the active CA of an owner (`ca_exists` if there is one).
-    pub async fn create_ca(&self, owner: CaOwner, ca: NewCa) -> Result<CaInfo> {
+    pub async fn create_ca(&self, owner: impl Into<CaRef>, ca: NewCa) -> Result<CaInfo> {
+        let owner = owner.into();
         self.call(move |c, master| {
             let tx = c.transaction()?;
             let exists: Option<String> = tx
                 .query_row(
                     &format!(
-                        "SELECT id FROM ssh_cas WHERE {} = ?1 AND status = 'active'",
-                        owner.column()
+                        "SELECT id FROM ssh_cas WHERE {} AND status = 'active'",
+                        owner.filter("?1")
                     ),
-                    [owner.id().to_string()],
+                    [owner.id()],
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -403,16 +495,22 @@ impl Store {
 
     /// Rotates: the new CA becomes active, the active one retires at
     /// `retire_at` (published until then).
-    pub async fn rotate_ca(&self, owner: CaOwner, ca: NewCa, retire_at: i64) -> Result<CaInfo> {
+    pub async fn rotate_ca(
+        &self,
+        owner: impl Into<CaRef>,
+        ca: NewCa,
+        retire_at: i64,
+    ) -> Result<CaInfo> {
+        let owner = owner.into();
         self.call(move |c, master| {
             let tx = c.transaction()?;
             let n = tx.execute(
                 &format!(
                     "UPDATE ssh_cas SET status = 'retiring', retire_at = ?2
-                     WHERE {} = ?1 AND status = 'active'",
-                    owner.column()
+                     WHERE {} AND status = 'active'",
+                    owner.filter("?1")
                 ),
-                params![owner.id().to_string(), retire_at],
+                params![owner.id(), retire_at],
             )?;
             if n == 0 {
                 return Err(CoreError::vault(
@@ -427,31 +525,34 @@ impl Store {
         .await
     }
 
-    /// Retires every CA of an owner at once. Returns how many.
-    pub async fn disable_ca(&self, owner: CaOwner) -> Result<usize> {
+    /// Retires a CA of an owner at once, with its previous keys. Returns
+    /// how many keys.
+    pub async fn disable_ca(&self, owner: impl Into<CaRef>) -> Result<usize> {
+        let owner = owner.into();
         self.call(move |c, _| {
             Ok(c.execute(
                 &format!(
                     "UPDATE ssh_cas SET status = 'retired', retired_at = ?2
-                     WHERE {} = ?1 AND status != 'retired'",
-                    owner.column()
+                     WHERE {} AND status != 'retired'",
+                    owner.filter("?1")
                 ),
-                params![owner.id().to_string(), now_ms()],
+                params![owner.id(), now_ms()],
             )?)
         })
         .await
     }
 
     /// Published CAs of an owner (active first, then retiring).
-    pub async fn cas_of(&self, owner: CaOwner) -> Result<Vec<CaInfo>> {
+    pub async fn cas_of(&self, owner: impl Into<CaRef>) -> Result<Vec<CaInfo>> {
+        let owner = owner.into();
         self.call(move |c, _| {
             let mut stmt = c.prepare(&format!(
-                "SELECT {CA_COLUMNS} FROM ssh_cas WHERE {} = ?1 AND status != 'retired'
+                "SELECT {CA_COLUMNS} FROM ssh_cas WHERE {} AND status != 'retired'
                  ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, created_at DESC",
-                owner.column()
+                owner.filter("?1")
             ))?;
             let rows = stmt
-                .query_map([owner.id().to_string()], map_ca)?
+                .query_map([owner.id()], map_ca)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
@@ -459,14 +560,15 @@ impl Store {
     }
 
     /// Every CA of an owner (also retired), newest first.
-    pub async fn ca_history(&self, owner: CaOwner) -> Result<Vec<CaInfo>> {
+    pub async fn ca_history(&self, owner: impl Into<CaRef>) -> Result<Vec<CaInfo>> {
+        let owner = owner.into();
         self.call(move |c, _| {
             let mut stmt = c.prepare(&format!(
-                "SELECT {CA_COLUMNS} FROM ssh_cas WHERE {} = ?1 ORDER BY created_at DESC",
-                owner.column()
+                "SELECT {CA_COLUMNS} FROM ssh_cas WHERE {} ORDER BY created_at DESC",
+                owner.filter("?1")
             ))?;
             let rows = stmt
-                .query_map([owner.id().to_string()], map_ca)?
+                .query_map([owner.id()], map_ca)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
@@ -474,16 +576,20 @@ impl Store {
     }
 
     /// The active CA of an owner with its private key (OpenSSH).
-    pub async fn active_ca(&self, owner: CaOwner) -> Result<Option<(CaInfo, Zeroizing<String>)>> {
+    pub async fn active_ca(
+        &self,
+        owner: impl Into<CaRef>,
+    ) -> Result<Option<(CaInfo, Zeroizing<String>)>> {
+        let owner = owner.into();
         self.call(move |c, master| {
             let row: Option<(CaInfo, Vec<u8>)> = c
                 .query_row(
                     &format!(
                         "SELECT {CA_COLUMNS}, private_key FROM ssh_cas
-                         WHERE {} = ?1 AND status = 'active'",
-                        owner.column()
+                         WHERE {} AND status = 'active'",
+                        owner.filter("?1")
                     ),
-                    [owner.id().to_string()],
+                    [owner.id()],
                     |r| Ok((map_ca(r)?, r.get(11)?)),
                 )
                 .optional()?;
@@ -498,14 +604,31 @@ impl Store {
         .await
     }
 
-    /// Retires the CAs whose overlap ended. Returns how many.
-    pub async fn retire_due_cas(&self, now: i64) -> Result<usize> {
+    /// Retires the CA keys whose overlap ended. Returns their owners.
+    pub async fn retire_due_cas(&self, now: i64) -> Result<Vec<CaOwner>> {
         self.call(move |c, _| {
-            Ok(c.execute(
+            let mut stmt = c.prepare(
                 "UPDATE ssh_cas SET status = 'retired', retired_at = ?1
-                 WHERE status = 'retiring' AND retire_at <= ?1",
-                [now],
-            )?)
+                 WHERE status = 'retiring' AND retire_at <= ?1
+                 RETURNING owner_team_id, owner_user_id",
+            )?;
+            let rows = stmt
+                .query_map([now], |r| {
+                    Ok((parse_opt_id(r.get(0)?)?, parse_opt_id(r.get(1)?)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut out: Vec<CaOwner> = Vec::new();
+            for row in rows {
+                let owner = match row {
+                    (Some(t), _) => CaOwner::Team(t),
+                    (None, Some(u)) => CaOwner::User(u),
+                    _ => continue,
+                };
+                if !out.contains(&owner) {
+                    out.push(owner);
+                }
+            }
+            Ok(out)
         })
         .await
     }
@@ -600,12 +723,15 @@ impl Store {
                  WHERE c.key_id != ''"
             );
             let mut args: Vec<rusqlite::types::Value> = Vec::new();
-            if let Some(owner) = filter.owner {
-                sql.push_str(&format!(
-                    " AND c.ca_id IN (SELECT id FROM ssh_cas WHERE {} = ?)",
-                    owner.column()
-                ));
-                args.push(owner.id().to_string().into());
+            match filter.owner {
+                Some(owner) => {
+                    sql.push_str(&format!(
+                        " AND c.ca_id IN (SELECT id FROM ssh_cas WHERE {})",
+                        owner.filter("?")
+                    ));
+                    args.push(owner.id().into());
+                }
+                None => sql.push_str(" AND c.purpose != 'host'"),
             }
             if let Some(u) = filter.user {
                 sql.push_str(" AND c.user_id = ?");
@@ -630,7 +756,7 @@ impl Store {
     /// expired yet). Returns the revoked serials.
     pub async fn revoke_certificates(
         &self,
-        owner: Option<CaOwner>,
+        owner: Option<CaRef>,
         sel: CertSelector,
         by: Id,
         reason: Option<String>,
@@ -649,7 +775,7 @@ impl Store {
                     args.push(s.into());
                 }
                 CertSelector::User(u) => {
-                    sql.push_str(" AND user_id = ?4");
+                    sql.push_str(" AND user_id = ?4 AND purpose != 'host'");
                     args.push(u.to_string().into());
                 }
                 CertSelector::Request(r) => {
@@ -659,10 +785,10 @@ impl Store {
             }
             if let Some(owner) = owner {
                 sql.push_str(&format!(
-                    " AND ca_id IN (SELECT id FROM ssh_cas WHERE {} = ?5)",
-                    owner.column()
+                    " AND ca_id IN (SELECT id FROM ssh_cas WHERE {})",
+                    owner.filter("?5")
                 ));
-                args.push(owner.id().to_string().into());
+                args.push(owner.id().into());
             }
             sql.push_str(" RETURNING serial");
             let mut stmt = c.prepare(&sql)?;
@@ -670,6 +796,107 @@ impl Store {
                 .query_map(rusqlite::params_from_iter(args), |r| r.get::<_, i64>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
+        })
+        .await
+    }
+
+    /// Keeps the text of a host certificate, to show and install it again.
+    pub async fn keep_certificate(&self, serial: i64, certificate: &str) -> Result<()> {
+        let text = certificate.to_string();
+        self.call(move |c, _| {
+            c.execute(
+                "UPDATE ssh_certs SET certificate = ?2 WHERE serial = ?1",
+                params![serial, text],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The newest valid certificate of a host signed by `owner`'s host CA
+    /// (one it still publishes).
+    pub async fn host_certificate(
+        &self,
+        owner: CaOwner,
+        host: Id,
+    ) -> Result<Option<IssuedCertificate>> {
+        self.call(move |c, _| {
+            Ok(c.query_row(
+                &format!(
+                    "SELECT {CERT_COLUMNS} FROM ssh_certs c LEFT JOIN users u ON u.id = c.user_id
+                     WHERE c.host_id = ?1 AND c.purpose = 'host' AND c.key_id != ''
+                       AND c.revoked_at IS NULL AND c.valid_before > ?2
+                       AND c.ca_id IN (SELECT id FROM ssh_cas WHERE {} AND status != 'retired')
+                     ORDER BY c.serial DESC LIMIT 1",
+                    owner.hosts().filter("?3")
+                ),
+                params![host.to_string(), now_ms(), owner.id().to_string()],
+                map_cert,
+            )
+            .optional()?)
+        })
+        .await
+    }
+
+    /// Whose host certificates to trust for the hosts of a vault: the host
+    /// CA of the vault's owner (server) or what the server said in the
+    /// vault's policy (clients). `None`: nobody's.
+    pub async fn host_ca_trust(&self, vault: Id) -> Result<Option<HostCaTrust>> {
+        self.call(move |c, _| {
+            let row: Option<(Option<String>, Option<String>, Option<String>)> = c
+                .query_row(
+                    "SELECT owner_team_id, owner_user_id, policy FROM vaults WHERE id = ?1",
+                    [vault.to_string()],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let Some((team, user, policy)) = row else {
+                return Ok(None);
+            };
+            if let Some(p) = policy {
+                return Ok(serde_json::from_str::<VaultPolicy>(&p)
+                    .ok()
+                    .and_then(|p| p.host_ca)
+                    .filter(|t| !t.keys.is_empty()));
+            }
+            let owner = match (parse_opt_id(team)?, parse_opt_id(user)?) {
+                (Some(t), _) => CaOwner::Team(t),
+                (None, Some(u)) => CaOwner::User(u),
+                _ => return Ok(None),
+            }
+            .hosts();
+            let mut stmt = c.prepare_cached(&format!(
+                "SELECT public_key FROM ssh_cas WHERE {} AND status != 'retired'
+                 ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, created_at DESC",
+                owner.filter("?1")
+            ))?;
+            let keys = stmt
+                .query_map([owner.id()], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if keys.is_empty() {
+                return Ok(None);
+            }
+            let mut stmt = c.prepare_cached(&format!(
+                "SELECT serial FROM ssh_certs
+                 WHERE purpose = 'host' AND revoked_at IS NOT NULL AND valid_before > ?2
+                   AND ca_id IN (SELECT id FROM ssh_cas WHERE {})
+                 ORDER BY serial",
+                owner.filter("?1")
+            ))?;
+            let revoked_serials = stmt
+                .query_map(params![owner.id(), now_ms()], |r| r.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut stmt = c.prepare_cached(
+                "SELECT fingerprint FROM ssh_revoked_keys WHERE owner_id = ?1 ORDER BY revoked_at",
+            )?;
+            let revoked_keys = stmt
+                .query_map([owner.keys_owner()], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(Some(HostCaTrust {
+                keys,
+                revoked_serials,
+                revoked_keys,
+            }))
         })
         .await
     }
@@ -693,12 +920,13 @@ impl Store {
     /// Revokes a public key for an owner (no new certificates; in the KRL).
     pub async fn revoke_key(
         &self,
-        owner: CaOwner,
+        owner: impl Into<CaRef>,
         fingerprint: &str,
         public_key: &str,
         by: Id,
         reason: Option<String>,
     ) -> Result<()> {
+        let owner = owner.into().keys_owner();
         let (fp, pk) = (fingerprint.to_string(), public_key.to_string());
         self.call(move |c, _| {
             c.execute(
@@ -706,14 +934,7 @@ impl Store {
                                                revoked_at, reason)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(owner_id, fingerprint) DO NOTHING",
-                params![
-                    owner.id().to_string(),
-                    fp,
-                    pk,
-                    by.to_string(),
-                    now_ms(),
-                    reason
-                ],
+                params![owner, fp, pk, by.to_string(), now_ms(), reason],
             )?;
             Ok(())
         })
@@ -721,25 +942,27 @@ impl Store {
     }
 
     /// Revoked public keys of an owner (OpenSSH lines).
-    pub async fn revoked_keys(&self, owner: CaOwner) -> Result<Vec<String>> {
+    pub async fn revoked_keys(&self, owner: impl Into<CaRef>) -> Result<Vec<String>> {
+        let owner = owner.into().keys_owner();
         self.call(move |c, _| {
             let mut stmt = c.prepare(
                 "SELECT public_key FROM ssh_revoked_keys WHERE owner_id = ?1 ORDER BY revoked_at",
             )?;
             let rows = stmt
-                .query_map([owner.id().to_string()], |r| r.get::<_, String>(0))?
+                .query_map([owner], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows)
         })
         .await
     }
 
-    pub async fn is_key_revoked(&self, owner: CaOwner, fingerprint: &str) -> Result<bool> {
+    pub async fn is_key_revoked(&self, owner: impl Into<CaRef>, fingerprint: &str) -> Result<bool> {
+        let owner = owner.into().keys_owner();
         let fp = fingerprint.to_string();
         self.call(move |c, _| {
             Ok(c.query_row(
                 "SELECT 1 FROM ssh_revoked_keys WHERE owner_id = ?1 AND fingerprint = ?2",
-                params![owner.id().to_string(), fp],
+                params![owner, fp],
                 |_| Ok(()),
             )
             .optional()?
@@ -782,18 +1005,31 @@ impl Store {
     }
 
     /// Creates or replaces the policy of a target (validated by the caller).
+    /// Without `approvals_needed` the target keeps the number it had.
     pub async fn set_access_policy(
         &self,
         vault: Id,
         kind: AccessTargetKind,
         target: Id,
-        policy: AccessPolicy,
+        mut policy: AccessPolicy,
         by: Id,
     ) -> Result<AccessPolicyRecord> {
-        let json = serde_json::to_string(&policy)?;
         let rec = self
             .call(move |c, _| {
                 let now = now_ms();
+                if policy.approvals_needed.is_none() {
+                    policy.approvals_needed = c
+                        .query_row(
+                            "SELECT policy FROM access_policies
+                             WHERE vault_id = ?1 AND target_kind = ?2 AND target_id = ?3",
+                            params![vault.to_string(), kind.as_str(), target.to_string()],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()?
+                        .and_then(|p| serde_json::from_str::<AccessPolicy>(&p).ok())
+                        .and_then(|p| p.approvals_needed);
+                }
+                let json = serde_json::to_string(&policy)?;
                 c.execute(
                     "INSERT INTO access_policies (id, vault_id, target_kind, target_id, policy,
                                                   updated_by, updated_at)
@@ -876,8 +1112,8 @@ impl Store {
             tx.execute(
                 "INSERT INTO access_requests (id, vault_id, target_kind, target_id, target_label,
                                               requester_id, reason, minutes, status, created_at,
-                                              expires_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10)",
+                                              expires_at, approvals_needed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending', ?9, ?10, ?11)",
                 params![
                     req.id.to_string(),
                     req.vault_id.to_string(),
@@ -888,7 +1124,8 @@ impl Store {
                     req.reason,
                     req.minutes,
                     req.created_at,
-                    req.expires_at
+                    req.expires_at,
+                    req.approvals_needed.max(1)
                 ],
             )?;
             let out = load_request(&tx, req.id)?;
@@ -936,36 +1173,78 @@ impl Store {
         .await
     }
 
-    /// Approves a pending, unexpired request: window `[now, now + minutes)`.
+    /// Records one person's approval of a pending, unexpired request. Once
+    /// enough of `eligible` (who may approve now) did, it is approved:
+    /// window `[now, now + minutes)`, with the shortest of the approved
+    /// lengths. `needed` is what the policy asks for now: the larger of it
+    /// and the request's own number applies.
     pub async fn approve_access_request(
         &self,
         id: Id,
-        by: Id,
-        minutes: u32,
-        reason: Option<String>,
-        self_approved: bool,
+        approval: NewApproval,
+        needed: u32,
+        eligible: Vec<Id>,
     ) -> Result<AccessRequest> {
         self.call(move |c, _| {
             let now = now_ms();
-            let n = c.execute(
-                "UPDATE access_requests SET status = 'approved', decided_by = ?2, decided_at = ?3,
-                        decision_reason = ?4, minutes = ?5, starts_at = ?3,
-                        ends_at = ?3 + ?5 * 60000, self_approved = ?6
-                 WHERE id = ?1 AND status = 'pending' AND expires_at > ?3",
+            let tx = c.transaction()?;
+            let req = load_request(&tx, id)?;
+            let status = effective_status(&req, now);
+            if status != AccessRequestStatus::Pending {
+                return Err(closed(status));
+            }
+            let added = tx.execute(
+                "INSERT INTO access_approvals (request_id, user_id, minutes, reason,
+                                               self_approved, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(request_id, user_id) DO NOTHING",
                 params![
                     id.to_string(),
-                    by.to_string(),
-                    now,
-                    reason,
-                    minutes,
-                    self_approved as i64
+                    approval.by.to_string(),
+                    approval.minutes.min(req.minutes),
+                    approval.reason,
+                    approval.self_approved as i64,
+                    now
                 ],
             )?;
-            let req = load_request(c, id)?;
-            if n == 0 {
-                return Err(closed(effective_status(&req, now)));
+            if added == 0 {
+                return Err(CoreError::vault(
+                    codes::ACCESS_ALREADY_APPROVED,
+                    "you already approved this request",
+                ));
             }
-            Ok(req)
+            let needed = needed.max(req.approvals_needed).max(1);
+            if needed != req.approvals_needed {
+                tx.execute(
+                    "UPDATE access_requests SET approvals_needed = ?2 WHERE id = ?1",
+                    params![id.to_string(), needed],
+                )?;
+            }
+            let valid: Vec<AccessApproval> = load_request(&tx, id)?
+                .approvals
+                .into_iter()
+                .filter(|a| a.user_id == approval.by || eligible.contains(&a.user_id))
+                .collect();
+            if valid.len() as u32 >= needed {
+                let minutes = valid.iter().map(|a| a.minutes).min().unwrap_or(req.minutes);
+                tx.execute(
+                    "UPDATE access_requests SET status = 'approved', decided_by = ?2,
+                            decided_at = ?3, decision_reason = ?4, minutes = ?5, starts_at = ?3,
+                            ends_at = ?3 + ?5 * 60000, self_approved = ?6
+                     WHERE id = ?1",
+                    params![
+                        id.to_string(),
+                        approval.by.to_string(),
+                        now,
+                        approval.reason,
+                        minutes,
+                        valid.iter().any(|a| a.self_approved) as i64
+                    ],
+                )?;
+            }
+            let out = load_request(&tx, id)?;
+            tx.commit()?;
+            Ok(out)
         })
         .await
     }
@@ -1134,19 +1413,19 @@ fn effective_status(req: &AccessRequest, now: i64) -> AccessRequestStatus {
 fn insert_ca(
     tx: &Connection,
     master: &crate::crypto::MasterKey,
-    owner: CaOwner,
+    ca_ref: CaRef,
     ca: &NewCa,
 ) -> Result<CaInfo> {
     let id = new_id();
     let sealed = master.seal(ca.private_key.as_bytes(), &ca_aad(id))?;
-    let (team, user) = match owner {
+    let (team, user) = match ca_ref.owner {
         CaOwner::Team(t) => (Some(t.to_string()), None),
         CaOwner::User(u) => (None, Some(u.to_string())),
     };
     tx.execute(
         "INSERT INTO ssh_cas (id, owner_team_id, owner_user_id, kind, algorithm, public_key,
                               fingerprint, private_key, status, created_by, created_at)
-         VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, ?7, 'active', ?8, ?9)",
+         VALUES (?1, ?2, ?3, ?10, ?4, ?5, ?6, ?7, 'active', ?8, ?9)",
         params![
             id.to_string(),
             team,
@@ -1156,7 +1435,8 @@ fn insert_ca(
             ca.fingerprint,
             sealed,
             ca.created_by.to_string(),
-            now_ms()
+            now_ms(),
+            ca_ref.kind.as_str()
         ],
     )?;
     Ok(tx.query_row(
@@ -1215,7 +1495,10 @@ mod tests {
         assert_eq!(cas.len(), 2);
         assert_eq!((cas[0].id, cas[0].status), (b.id, CaStatus::Active));
         assert_eq!((cas[1].id, cas[1].status), (a.id, CaStatus::Retiring));
-        assert_eq!(s.retire_due_cas(now_ms() + 2000).await.unwrap(), 1);
+        assert_eq!(
+            s.retire_due_cas(now_ms() + 2000).await.unwrap(),
+            vec![owner]
+        );
         assert_eq!(s.cas_of(owner).await.unwrap().len(), 1);
         assert_eq!(s.disable_ca(owner).await.unwrap(), 1);
         assert!(s.cas_of(owner).await.unwrap().is_empty());
@@ -1252,7 +1535,7 @@ mod tests {
         s.drop_certificate(s4).await.unwrap();
         let all = s
             .certificates(CertFilter {
-                owner: Some(owner),
+                owner: Some(owner.into()),
                 limit: 10,
                 ..Default::default()
             })
@@ -1262,7 +1545,7 @@ mod tests {
         assert_eq!(all[0].principals, vec!["deploy"]);
         let active = s
             .certificates(CertFilter {
-                owner: Some(owner),
+                owner: Some(owner.into()),
                 active_only: true,
                 limit: 10,
                 ..Default::default()
@@ -1272,14 +1555,14 @@ mod tests {
         assert_eq!(active.len(), 2);
         // Revoke by serial, then the rest of the user's unexpired ones.
         assert_eq!(
-            s.revoke_certificates(Some(owner), CertSelector::Serial(s1), by, None)
+            s.revoke_certificates(Some(owner.into()), CertSelector::Serial(s1), by, None)
                 .await
                 .unwrap(),
             vec![s1]
         );
         assert_eq!(
             s.revoke_certificates(
-                Some(owner),
+                Some(owner.into()),
                 CertSelector::User(user),
                 by,
                 Some("left".into())
@@ -1300,7 +1583,7 @@ mod tests {
         // Other owners' certificates are untouched.
         assert!(
             s.revoke_certificates(
-                Some(CaOwner::Team(new_id())),
+                Some(CaOwner::Team(new_id()).into()),
                 CertSelector::User(user),
                 by,
                 None
@@ -1347,8 +1630,185 @@ mod tests {
             starts_at: None,
             ends_at: None,
             self_approved: false,
+            approvals_needed: 1,
+            approvals: vec![],
             active: false,
         }
+    }
+
+    fn approval(by: Id, minutes: u32) -> NewApproval {
+        NewApproval {
+            by,
+            minutes,
+            reason: Some("ok".into()),
+            self_approved: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn several_people_approve() {
+        let s = test_store();
+        let (vault, ana, host) = (new_id(), new_id(), new_id());
+        let (bea, carl, dan) = (new_id(), new_id(), new_id());
+        let mut r = request(vault, ana, host);
+        r.approvals_needed = 2;
+        let r = s.create_access_request(r).await.unwrap();
+        assert_eq!((r.approvals_needed, r.approvals.len()), (2, 0));
+
+        let one = s
+            .approve_access_request(r.id, approval(bea, 20), 1, vec![bea, carl, dan])
+            .await
+            .unwrap();
+        assert_eq!(one.status, S::Pending, "the policy asks for less now");
+        assert_eq!((one.approvals.len(), one.minutes), (1, 30));
+        assert_eq!(one.approvals[0].user_id, bea);
+        assert_eq!(one.approvals[0].reason.as_deref(), Some("ok"));
+        assert!(s.active_grants(ana, vault).await.unwrap().is_empty());
+        let twice = s
+            .approve_access_request(r.id, approval(bea, 20), 2, vec![bea, carl, dan])
+            .await
+            .unwrap_err();
+        assert_eq!(twice.vault_code(), Some(codes::ACCESS_ALREADY_APPROVED));
+
+        // Bea left: her approval does not count any more.
+        let two = s
+            .approve_access_request(r.id, approval(carl, 15), 2, vec![carl, dan])
+            .await
+            .unwrap();
+        assert_eq!((two.status, two.approvals.len()), (S::Pending, 2));
+        let three = s
+            .approve_access_request(r.id, approval(dan, 30), 2, vec![carl, dan])
+            .await
+            .unwrap();
+        assert_eq!(three.status, S::Approved);
+        assert_eq!((three.minutes, three.decided_by), (15, Some(dan)));
+        assert!(three.active);
+
+        // The policy asks for more since: the larger number applies; one
+        // denial is enough.
+        let r = s
+            .create_access_request(request(vault, ana, new_id()))
+            .await
+            .unwrap();
+        let p = s
+            .approve_access_request(r.id, approval(bea, 5), 2, vec![bea, carl])
+            .await
+            .unwrap();
+        assert_eq!((p.status, p.approvals_needed), (S::Pending, 2));
+        let d = s.deny_access_request(r.id, bea, None).await.unwrap();
+        assert_eq!((d.status, d.approvals.len()), (S::Denied, 1));
+    }
+
+    #[tokio::test]
+    async fn an_older_app_keeps_the_number_of_approvals() {
+        let s = test_store();
+        let (vault, by) = (new_id(), new_id());
+        let set = |n: Option<u32>| {
+            let s = s.clone();
+            async move {
+                let p = AccessPolicy {
+                    mode: AccessMode::Approval,
+                    approvals_needed: n,
+                    ..Default::default()
+                };
+                s.set_access_policy(vault, AccessTargetKind::Vault, vault, p, by)
+                    .await
+                    .unwrap()
+                    .policy
+                    .needed()
+            }
+        };
+        assert_eq!(set(None).await, 1);
+        assert_eq!(set(Some(2)).await, 2);
+        assert_eq!(set(None).await, 2);
+        assert_eq!(set(Some(1)).await, 1);
+    }
+
+    #[tokio::test]
+    async fn user_and_host_cas_are_separate() {
+        let s = test_store();
+        let by = s
+            .create_user("ana@example.com", "ana", "long-password", false)
+            .await
+            .unwrap()
+            .id;
+        let vault = s.vaults_for(by).await.unwrap()[0].id;
+        let owner = CaOwner::User(by);
+        assert!(s.host_ca_trust(vault).await.unwrap().is_none());
+        s.create_ca(owner, new_ca(by, 1)).await.unwrap();
+        assert!(s.host_ca_trust(vault).await.unwrap().is_none());
+        assert!(s.active_ca(owner.hosts()).await.unwrap().is_none());
+        let ca = s.create_ca(owner.hosts(), new_ca(by, 2)).await.unwrap();
+        assert_eq!(s.cas_of(owner).await.unwrap().len(), 1);
+        assert_eq!(s.cas_of(owner.hosts()).await.unwrap()[0].id, ca.id);
+        s.rotate_ca(owner.hosts(), new_ca(by, 3), now_ms() + 60_000)
+            .await
+            .unwrap();
+        let host = new_id();
+        let cert = |ca_id: Id, purpose: &str| NewCert {
+            ca_id,
+            user_id: by,
+            host_id: Some(host),
+            purpose: purpose.into(),
+            principals: vec!["web-1".into()],
+            valid_before: now_ms() + 60_000,
+            ..Default::default()
+        };
+        let mut serials = Vec::new();
+        for n in 0..2 {
+            let serial = s.reserve_certificate(cert(ca.id, "host")).await.unwrap();
+            s.keep_certificate(serial, &format!("cert {n}"))
+                .await
+                .unwrap();
+            s.finish_certificate(serial, "termoak-host:web-1")
+                .await
+                .unwrap();
+            serials.push(serial);
+        }
+        let newest = s.host_certificate(owner, host).await.unwrap().unwrap();
+        assert_eq!(newest.certificate.as_deref(), Some("cert 1"));
+        // Not among the certificates people log in with, nor revoked with them.
+        let mine = CertFilter {
+            user: Some(by),
+            limit: 10,
+            ..Default::default()
+        };
+        assert!(s.certificates(mine).await.unwrap().is_empty());
+        let none = s
+            .revoke_certificates(None, CertSelector::User(by), by, None)
+            .await
+            .unwrap();
+        assert!(none.is_empty());
+        let gone = s
+            .revoke_certificates(
+                Some(owner.hosts()),
+                CertSelector::Serial(serials[1]),
+                by,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(gone, vec![serials[1]]);
+        s.revoke_key(
+            owner.hosts(),
+            "SHA256:host",
+            "ssh-ed25519 AAAAhost",
+            by,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!s.is_key_revoked(owner, "SHA256:host").await.unwrap());
+        assert!(s.revoked_keys(owner).await.unwrap().is_empty());
+        let t = s.host_ca_trust(vault).await.unwrap().unwrap();
+        assert_eq!(t.keys, vec!["ssh-ed25519 AAAA3", "ssh-ed25519 AAAA2"]);
+        assert_eq!(t.revoked_serials, vec![serials[1]]);
+        assert_eq!(t.revoked_keys, vec!["SHA256:host"]);
+        let left = s.host_certificate(owner, host).await.unwrap().unwrap();
+        assert_eq!(left.serial, serials[0]);
+        assert_eq!(s.disable_ca(owner.hosts()).await.unwrap(), 2);
+        assert!(s.host_ca_trust(vault).await.unwrap().is_none());
+        assert_eq!(s.cas_of(owner).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -1368,7 +1828,7 @@ mod tests {
         assert_eq!(s.pending_requests(ana, vault).await.unwrap().len(), 1);
         // Approved once: a second decision fails.
         let a = s
-            .approve_access_request(r.id, bea, 10, Some("ok".into()), false)
+            .approve_access_request(r.id, approval(bea, 10), 1, vec![bea])
             .await
             .unwrap();
         assert_eq!(a.status, S::Approved);
@@ -1414,7 +1874,7 @@ mod tests {
         e.expires_at = now_ms() - 1;
         let e = s.create_access_request(e).await.unwrap();
         let late = s
-            .approve_access_request(e.id, bea, 10, None, false)
+            .approve_access_request(e.id, approval(bea, 10), 1, vec![bea])
             .await
             .unwrap_err();
         assert_eq!(late.vault_code(), Some(codes::ACCESS_REQUEST_CLOSED));
@@ -1427,7 +1887,7 @@ mod tests {
             .create_access_request(request(vault, ana, host))
             .await
             .unwrap();
-        s.approve_access_request(f.id, bea, 1, None, false)
+        s.approve_access_request(f.id, approval(bea, 1), 1, vec![bea])
             .await
             .unwrap();
         let ended = s.ended_access_requests(now_ms() + 61_000).await.unwrap();

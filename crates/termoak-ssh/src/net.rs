@@ -183,6 +183,7 @@ pub(crate) mod tests {
             proxy: None,
             group_name: None,
             e2ee_locked: false,
+            host_ca: None,
             network: network.map(|id| ResolvedNetwork {
                 network: Network {
                     id,

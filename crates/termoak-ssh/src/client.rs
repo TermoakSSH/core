@@ -6,13 +6,15 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use russh::client::{self, Handle, KeyboardInteractiveAuthResponse, Msg, Session};
-use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{Channel, ChannelStream, Disconnect};
 use serde::{Deserialize, Serialize};
+use termoak_core::access::HostCaTrust;
 use termoak_core::resolve::ResolvedHost;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 
+use crate::ca::{HostCertCheck, check_host_certificate, unix_now};
 use crate::error::{Result, SshError};
 use crate::forward::{self, ForwardStatsInner};
 use crate::keys::{self, algorithm_name, fingerprint};
@@ -98,6 +100,10 @@ pub struct ConnectionInfo {
     pub username: String,
     pub server_key_type: Option<String>,
     pub server_fingerprint: Option<String>,
+    /// Fingerprint of the host CA that vouched for the key (0.8). `None`:
+    /// known hosts did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_ca: Option<String>,
     pub banner: Option<String>,
     /// Jump hosts traversed (labels), in order.
     pub via: Vec<String>,
@@ -107,6 +113,7 @@ pub struct ConnectionInfo {
 struct HandlerState {
     rejection: Mutex<Option<SshError>>,
     server_key: Mutex<Option<(String, String)>>,
+    server_ca: Mutex<Option<String>>,
     banner: Mutex<Option<String>>,
 }
 
@@ -147,10 +154,40 @@ impl RemoteForwards {
 pub(crate) struct ClientHandler {
     host: String,
     port: u16,
+    /// Host CA of the hop's vault.
+    host_ca: Option<HostCaTrust>,
     verifier: Arc<dyn HostKeyVerifier>,
     prompter: Arc<dyn AuthPrompter>,
     state: Arc<HandlerState>,
     forwards: Arc<RemoteForwards>,
+}
+
+impl ClientHandler {
+    /// Whether the host is who it says: its certificate, or known hosts.
+    async fn check_host(&self, presented: &PublicKeyOrCertificate) -> Result<()> {
+        let key = presented.public_key();
+        let revoked = || SshError::HostCertificateRevoked {
+            host: format!("{}:{}", self.host, self.port),
+        };
+        if let Some(trust) = &self.host_ca {
+            if trust.revoked_keys.contains(&fingerprint(&key)) {
+                return Err(revoked());
+            }
+            if let PublicKeyOrCertificate::Certificate(cert) = presented {
+                match check_host_certificate(trust, cert, &self.host, unix_now()) {
+                    HostCertCheck::Trusted(ca) => {
+                        *self.state.server_ca.lock() = Some(ca);
+                        return Ok(());
+                    }
+                    HostCertCheck::Revoked => return Err(revoked()),
+                    HostCertCheck::Ignored(reason) => {
+                        tracing::info!(host = %self.host, reason, "host certificate ignored");
+                    }
+                }
+            }
+        }
+        self.verifier.verify(&self.host, self.port, &key).await
+    }
 }
 
 impl client::Handler for ClientHandler {
@@ -162,7 +199,7 @@ impl client::Handler for ClientHandler {
     ) -> Result<bool, Self::Error> {
         let key = server_public_key.public_key();
         *self.state.server_key.lock() = Some((algorithm_name(&key), fingerprint(&key)));
-        match self.verifier.verify(&self.host, self.port, &key).await {
+        match self.check_host(server_public_key).await {
             Ok(()) => Ok(true),
             Err(e) => {
                 tracing::warn!(host = %self.host, port = self.port, error = %e, "host key rejected");
@@ -386,6 +423,20 @@ fn key_exchanges() -> Vec<russh::kex::Name> {
     list
 }
 
+/// Host certificates this version can check, best first.
+fn certificate_algorithms() -> Vec<Algorithm> {
+    let ecdsa = |curve| Algorithm::Ecdsa { curve };
+    let rsa = |hash| Algorithm::Rsa { hash: Some(hash) };
+    vec![
+        Algorithm::Ed25519,
+        ecdsa(EcdsaCurve::NistP256),
+        ecdsa(EcdsaCurve::NistP384),
+        ecdsa(EcdsaCurve::NistP521),
+        rsa(HashAlg::Sha512),
+        rsa(HashAlg::Sha256),
+    ]
+}
+
 async fn connect_stream<S>(
     hop: &ResolvedHost,
     opts: &ConnectOptions,
@@ -402,12 +453,19 @@ where
     config.keepalive_max = 3;
     config.nodelay = true;
     config.preferred.kex = key_exchanges().into();
+    let host_ca = hop.host_ca.clone().filter(|t| !t.keys.is_empty());
+    if host_ca.is_some() {
+        // Asked for only when there is a CA to check them with: otherwise a
+        // certificate could hide the key known hosts has.
+        config.preferred.host_key_certificates = certificate_algorithms().into();
+    }
     let config = Arc::new(config);
     let state = Arc::new(HandlerState::default());
     let forwards = Arc::new(RemoteForwards::default());
     let handler = ClientHandler {
         host: hop.host.address.clone(),
         port: hop.port,
+        host_ca,
         verifier: opts.verifier.clone(),
         prompter: opts.prompter.clone(),
         state: state.clone(),
@@ -436,6 +494,7 @@ where
     authenticate(&mut handle, hop, opts).await?;
 
     let server_key = state.server_key.lock().clone();
+    let server_ca = state.server_ca.lock().clone();
     let banner = state.banner.lock().clone();
     Ok(Connection {
         handle,
@@ -446,6 +505,7 @@ where
             username: hop.username.clone(),
             server_key_type: server_key.as_ref().map(|(t, _)| t.clone()),
             server_fingerprint: server_key.map(|(_, f)| f),
+            server_ca,
             banner,
             via: Vec::new(),
         },

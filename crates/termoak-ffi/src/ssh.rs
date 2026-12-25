@@ -50,6 +50,10 @@ pub struct ConnectionDetails {
     pub banner: Option<String>,
     /// Jumps traversed (labels), in order.
     pub via: Vec<String>,
+    /// Fingerprint of the certificate authority that vouched for the
+    /// server's key. `None`: known hosts did.
+    #[uniffi(default)]
+    pub server_ca: Option<String>,
 }
 
 /// State of a local terminal.
@@ -282,6 +286,7 @@ impl SshSession {
                     server_fingerprint: i.server_fingerprint.clone(),
                     banner: i.banner.clone(),
                     via: i.via.clone(),
+                    server_ca: i.server_ca.clone(),
                 }
             }
             Link::Telnet(t) => {
@@ -295,6 +300,7 @@ impl SshSession {
                     server_fingerprint: None,
                     banner: None,
                     via: i.proxy.iter().cloned().collect(),
+                    server_ca: None,
                 }
             }
         }

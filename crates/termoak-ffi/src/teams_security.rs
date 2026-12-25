@@ -313,7 +313,7 @@ pub struct IssuedCertificateInfo {
     pub host_id: Option<String>,
     pub vault_id: Option<String>,
     pub request_id: Option<String>,
-    /// `device`, `server` or `credentials`.
+    /// `device`, `server`, `credentials` or `host`.
     pub purpose: String,
     pub key_fingerprint: String,
     pub key_id: String,
@@ -490,6 +490,10 @@ pub struct AccessPolicyInfo {
     pub force_command: Option<String>,
     #[uniffi(default = false)]
     pub record_sessions: bool,
+    /// How many different people must approve (1-10). `None`: one, or what
+    /// the policy already has when it is saved again.
+    #[uniffi(default)]
+    pub approvals_needed: Option<u32>,
 }
 
 impl From<ac::AccessPolicy> for AccessPolicyInfo {
@@ -507,6 +511,7 @@ impl From<ac::AccessPolicy> for AccessPolicyInfo {
             source_address: p.source_address,
             force_command: p.force_command,
             record_sessions: p.record_sessions,
+            approvals_needed: p.approvals_needed,
         }
     }
 }
@@ -529,6 +534,7 @@ impl AccessPolicyInfo {
             source_address: self.source_address.clone().filter(|s| !s.trim().is_empty()),
             force_command: self.force_command.clone().filter(|s| !s.trim().is_empty()),
             record_sessions: self.record_sessions,
+            approvals_needed: self.approvals_needed,
         })
     }
 }
@@ -586,6 +592,29 @@ impl From<ac::AccessRequestStatus> for AccessRequestStatus {
     }
 }
 
+/// One person's approval of a request.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AccessApprovalInfo {
+    pub user_id: String,
+    pub name: String,
+    /// Window this person approved.
+    pub minutes: u32,
+    pub reason: Option<String>,
+    pub created_at: i64,
+}
+
+impl From<ac::AccessApproval> for AccessApprovalInfo {
+    fn from(a: ac::AccessApproval) -> Self {
+        Self {
+            user_id: a.user_id.to_string(),
+            name: a.name,
+            minutes: a.minutes,
+            reason: a.reason,
+            created_at: a.created_at,
+        }
+    }
+}
+
 /// A request for temporary access.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AccessRequestInfo {
@@ -615,6 +644,12 @@ pub struct AccessRequestInfo {
     pub active: bool,
     /// You may approve or deny it (pending) / revoke it (active).
     pub can_decide: bool,
+    /// How many people must approve it.
+    #[uniffi(default = 1)]
+    pub approvals_needed: u32,
+    /// Who approved so far.
+    #[uniffi(default)]
+    pub approvals: Vec<AccessApprovalInfo>,
 }
 
 fn request_info(v: &Value) -> Result<AccessRequestInfo> {
@@ -642,6 +677,8 @@ fn request_info(v: &Value) -> Result<AccessRequestInfo> {
         self_approved: r.self_approved,
         active: r.active,
         can_decide: v["can_decide"].as_bool().unwrap_or(false),
+        approvals_needed: r.approvals_needed,
+        approvals: r.approvals.into_iter().map(Into::into).collect(),
     })
 }
 

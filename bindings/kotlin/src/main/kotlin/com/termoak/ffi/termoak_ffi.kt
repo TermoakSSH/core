@@ -27906,6 +27906,65 @@ public object FfiConverterTypeTransferListener: FfiConverter<TransferListener, L
 
 
 /**
+ * One person's approval of a request.
+ */
+data class AccessApprovalInfo (
+    var `userId`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * Window this person approved.
+     */
+    var `minutes`: kotlin.UInt
+    , 
+    var `reason`: kotlin.String?
+    , 
+    var `createdAt`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccessApprovalInfo: FfiConverterRustBuffer<AccessApprovalInfo> {
+    override fun read(buf: ByteBuffer): AccessApprovalInfo {
+        return AccessApprovalInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccessApprovalInfo) = (
+            FfiConverterString.allocationSize(value.`userId`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterUInt.allocationSize(value.`minutes`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`) +
+            FfiConverterLong.allocationSize(value.`createdAt`)
+    )
+
+    override fun write(value: AccessApprovalInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`userId`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterUInt.write(value.`minutes`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
+            FfiConverterLong.write(value.`createdAt`, buf)
+    }
+}
+
+
+
+/**
  * Rules for a host, a group or a vault.
  */
 data class AccessPolicyInfo (
@@ -27935,6 +27994,12 @@ data class AccessPolicyInfo (
     var `forceCommand`: kotlin.String? = null 
     , 
     var `recordSessions`: kotlin.Boolean = false 
+    , 
+    /**
+     * How many different people must approve (1-10). `None`: one, or what
+     * the policy already has when it is saved again.
+     */
+    var `approvalsNeeded`: kotlin.UInt? = null 
     
 ){
     
@@ -27963,6 +28028,7 @@ public object FfiConverterTypeAccessPolicyInfo: FfiConverterRustBuffer<AccessPol
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUInt.read(buf),
         )
     }
 
@@ -27978,7 +28044,8 @@ public object FfiConverterTypeAccessPolicyInfo: FfiConverterRustBuffer<AccessPol
             FfiConverterOptionalSequenceString.allocationSize(value.`extensions`) +
             FfiConverterOptionalString.allocationSize(value.`sourceAddress`) +
             FfiConverterOptionalString.allocationSize(value.`forceCommand`) +
-            FfiConverterBoolean.allocationSize(value.`recordSessions`)
+            FfiConverterBoolean.allocationSize(value.`recordSessions`) +
+            FfiConverterOptionalUInt.allocationSize(value.`approvalsNeeded`)
     )
 
     override fun write(value: AccessPolicyInfo, buf: ByteBuffer) {
@@ -27994,6 +28061,7 @@ public object FfiConverterTypeAccessPolicyInfo: FfiConverterRustBuffer<AccessPol
             FfiConverterOptionalString.write(value.`sourceAddress`, buf)
             FfiConverterOptionalString.write(value.`forceCommand`, buf)
             FfiConverterBoolean.write(value.`recordSessions`, buf)
+            FfiConverterOptionalUInt.write(value.`approvalsNeeded`, buf)
     }
 }
 
@@ -28124,6 +28192,16 @@ data class AccessRequestInfo (
      * You may approve or deny it (pending) / revoke it (active).
      */
     var `canDecide`: kotlin.Boolean
+    , 
+    /**
+     * How many people must approve it.
+     */
+    var `approvalsNeeded`: kotlin.UInt = 1u 
+    , 
+    /**
+     * Who approved so far.
+     */
+    var `approvals`: List<AccessApprovalInfo> = listOf() 
     
 ){
     
@@ -28162,6 +28240,8 @@ public object FfiConverterTypeAccessRequestInfo: FfiConverterRustBuffer<AccessRe
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypeAccessApprovalInfo.read(buf),
         )
     }
 
@@ -28187,7 +28267,9 @@ public object FfiConverterTypeAccessRequestInfo: FfiConverterRustBuffer<AccessRe
             FfiConverterOptionalLong.allocationSize(value.`endsAt`) +
             FfiConverterBoolean.allocationSize(value.`selfApproved`) +
             FfiConverterBoolean.allocationSize(value.`active`) +
-            FfiConverterBoolean.allocationSize(value.`canDecide`)
+            FfiConverterBoolean.allocationSize(value.`canDecide`) +
+            FfiConverterUInt.allocationSize(value.`approvalsNeeded`) +
+            FfiConverterSequenceTypeAccessApprovalInfo.allocationSize(value.`approvals`)
     )
 
     override fun write(value: AccessRequestInfo, buf: ByteBuffer) {
@@ -28213,6 +28295,8 @@ public object FfiConverterTypeAccessRequestInfo: FfiConverterRustBuffer<AccessRe
             FfiConverterBoolean.write(value.`selfApproved`, buf)
             FfiConverterBoolean.write(value.`active`, buf)
             FfiConverterBoolean.write(value.`canDecide`, buf)
+            FfiConverterUInt.write(value.`approvalsNeeded`, buf)
+            FfiConverterSequenceTypeAccessApprovalInfo.write(value.`approvals`, buf)
     }
 }
 
@@ -31469,6 +31553,12 @@ data class ConnectionDetails (
      * Jumps traversed (labels), in order.
      */
     var `via`: List<kotlin.String>
+    , 
+    /**
+     * Fingerprint of the certificate authority that vouched for the
+     * server's key. `None`: known hosts did.
+     */
+    var `serverCa`: kotlin.String? = null 
     
 ){
     
@@ -31493,6 +31583,7 @@ public object FfiConverterTypeConnectionDetails: FfiConverterRustBuffer<Connecti
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -31504,7 +31595,8 @@ public object FfiConverterTypeConnectionDetails: FfiConverterRustBuffer<Connecti
             FfiConverterOptionalString.allocationSize(value.`serverKeyType`) +
             FfiConverterOptionalString.allocationSize(value.`serverFingerprint`) +
             FfiConverterOptionalString.allocationSize(value.`banner`) +
-            FfiConverterSequenceString.allocationSize(value.`via`)
+            FfiConverterSequenceString.allocationSize(value.`via`) +
+            FfiConverterOptionalString.allocationSize(value.`serverCa`)
     )
 
     override fun write(value: ConnectionDetails, buf: ByteBuffer) {
@@ -31516,6 +31608,7 @@ public object FfiConverterTypeConnectionDetails: FfiConverterRustBuffer<Connecti
             FfiConverterOptionalString.write(value.`serverFingerprint`, buf)
             FfiConverterOptionalString.write(value.`banner`, buf)
             FfiConverterSequenceString.write(value.`via`, buf)
+            FfiConverterOptionalString.write(value.`serverCa`, buf)
     }
 }
 
@@ -33658,7 +33751,7 @@ data class IssuedCertificateInfo (
     var `requestId`: kotlin.String?
     , 
     /**
-     * `device`, `server` or `credentials`.
+     * `device`, `server`, `credentials` or `host`.
      */
     var `purpose`: kotlin.String
     , 
@@ -47567,6 +47660,34 @@ public object FfiConverterSequenceTypeActiveForward: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeActiveForward.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAccessApprovalInfo: FfiConverterRustBuffer<List<AccessApprovalInfo>> {
+    override fun read(buf: ByteBuffer): List<AccessApprovalInfo> {
+        val len = buf.getInt()
+        return List<AccessApprovalInfo>(len) {
+            FfiConverterTypeAccessApprovalInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AccessApprovalInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAccessApprovalInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AccessApprovalInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAccessApprovalInfo.write(it, buf)
         }
     }
 }

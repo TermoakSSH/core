@@ -25,6 +25,10 @@ pub enum SshError {
     },
     #[error("host key rejected by the user ({host})")]
     HostKeyRejected { host: String },
+    /// Its certificate, or the key in it, was revoked by the host CA of the
+    /// vault (`host_certificate_revoked`).
+    #[error("the certificate authority revoked the key of {host}: do not connect")]
+    HostCertificateRevoked { host: String },
     #[error("authentication failed for {user}@{host}: {reason}")]
     Auth {
         user: String,

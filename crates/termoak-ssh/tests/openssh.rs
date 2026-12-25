@@ -170,6 +170,7 @@ fn resolved(sshd: &Sshd, jumps: Vec<ResolvedHost>) -> ResolvedHost {
         network: None,
         group_name: None,
         e2ee_locked: false,
+        host_ca: None,
     }
 }
 

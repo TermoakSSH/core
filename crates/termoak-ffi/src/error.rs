@@ -303,7 +303,8 @@ impl From<SshError> for TermoakError {
             | SshError::Russh(_) => Self::Connection(msg),
             SshError::HostKeyChanged { .. }
             | SshError::HostKeyUnknown { .. }
-            | SshError::HostKeyRejected { .. } => Self::HostKey(msg),
+            | SshError::HostKeyRejected { .. }
+            | SshError::HostCertificateRevoked { .. } => Self::HostKey(msg),
             SshError::Auth { .. } => Self::Auth(msg),
             SshError::Key(_) | SshError::Unsupported(_) => Self::Invalid(msg),
             SshError::Sftp(_) => Self::Sftp(msg),
