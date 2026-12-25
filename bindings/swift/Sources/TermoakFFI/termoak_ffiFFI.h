@@ -2063,6 +2063,11 @@ uint64_t uniffi_termoak_ffi_fn_method_sshsession_sftp_upload(uint64_t ptr, RustB
 uint64_t uniffi_termoak_ffi_fn_method_sshsession_sftp_write(uint64_t ptr, RustBuffer path, RustBuffer data
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_SSHSESSION_SSH_CLOSED
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_SSHSESSION_SSH_CLOSED
+int8_t uniffi_termoak_ffi_fn_method_sshsession_ssh_closed(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_SSHSESSION_START_AUTO_FORWARDS
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_SSHSESSION_START_AUTO_FORWARDS
 uint64_t uniffi_termoak_ffi_fn_method_sshsession_start_auto_forwards(uint64_t ptr
@@ -2093,6 +2098,11 @@ void uniffi_termoak_ffi_fn_free_terminalhandle(uint64_t handle, RustCallStatus *
 void uniffi_termoak_ffi_fn_method_terminalhandle_close_terminal(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_IS_MOSH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_IS_MOSH
+int8_t uniffi_termoak_ffi_fn_method_terminalhandle_is_mosh(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_IS_TELNET
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_IS_TELNET
 int8_t uniffi_termoak_ffi_fn_method_terminalhandle_is_telnet(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -2101,6 +2111,16 @@ int8_t uniffi_termoak_ffi_fn_method_terminalhandle_is_telnet(uint64_t ptr, RustC
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_LATENCY_MS
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_LATENCY_MS
 uint64_t uniffi_termoak_ffi_fn_method_terminalhandle_latency_ms(uint64_t ptr, uint32_t timeout_ms
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_NETWORK_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_NETWORK_CHANGED
+void uniffi_termoak_ffi_fn_method_terminalhandle_network_changed(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_NO_MOSH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_NO_MOSH
+RustBuffer uniffi_termoak_ffi_fn_method_terminalhandle_no_mosh(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_PROTOCOL
@@ -2121,6 +2141,11 @@ void uniffi_termoak_ffi_fn_method_terminalhandle_resize(uint64_t ptr, uint32_t c
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_SESSION
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_SESSION
 uint64_t uniffi_termoak_ffi_fn_method_terminalhandle_session(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_SILENT_SECS
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_SILENT_SECS
+RustBuffer uniffi_termoak_ffi_fn_method_terminalhandle_silent_secs(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMINALHANDLE_SNAPSHOT
@@ -3616,6 +3641,11 @@ RustBuffer uniffi_termoak_ffi_fn_func_parse_quick_connect(RustBuffer text, RustC
 int8_t uniffi_termoak_ffi_fn_func_init_logging(RustBuffer level, uint64_t listener, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_FUNC_MOSH_PORTS
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_FUNC_MOSH_PORTS
+RustBuffer uniffi_termoak_ffi_fn_func_mosh_ports(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_FUNC_ACCOUNT_DISPLAY_EMAIL
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_FUNC_ACCOUNT_DISPLAY_EMAIL
 RustBuffer uniffi_termoak_ffi_fn_func_account_display_email(RustBuffer names, RustBuffer email, RustCallStatus *_Nonnull out_status
@@ -4194,6 +4224,12 @@ uint16_t uniffi_termoak_ffi_checksum_func_parse_quick_connect(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_FUNC_INIT_LOGGING
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_FUNC_INIT_LOGGING
 uint16_t uniffi_termoak_ffi_checksum_func_init_logging(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_FUNC_MOSH_PORTS
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_FUNC_MOSH_PORTS
+uint16_t uniffi_termoak_ffi_checksum_func_mosh_ports(void
     
 );
 #endif
@@ -6165,6 +6201,12 @@ uint16_t uniffi_termoak_ffi_checksum_method_sshsession_sftp_write(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_SSHSESSION_SSH_CLOSED
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_SSHSESSION_SSH_CLOSED
+uint16_t uniffi_termoak_ffi_checksum_method_sshsession_ssh_closed(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_SSHSESSION_START_AUTO_FORWARDS
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_SSHSESSION_START_AUTO_FORWARDS
 uint16_t uniffi_termoak_ffi_checksum_method_sshsession_start_auto_forwards(void
@@ -6189,6 +6231,12 @@ uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_close_terminal(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_IS_MOSH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_IS_MOSH
+uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_is_mosh(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_IS_TELNET
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_IS_TELNET
 uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_is_telnet(void
@@ -6198,6 +6246,18 @@ uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_is_telnet(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_LATENCY_MS
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_LATENCY_MS
 uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_latency_ms(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_NETWORK_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_NETWORK_CHANGED
+uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_network_changed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_NO_MOSH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_NO_MOSH
+uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_no_mosh(void
     
 );
 #endif
@@ -6222,6 +6282,12 @@ uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_resize(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_SESSION
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_SESSION
 uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_session(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_SILENT_SECS
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMINALHANDLE_SILENT_SECS
+uint16_t uniffi_termoak_ffi_checksum_method_terminalhandle_silent_secs(void
     
 );
 #endif

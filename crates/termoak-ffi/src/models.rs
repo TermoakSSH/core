@@ -164,6 +164,14 @@ pub struct HostSettings {
     /// any other value you do not know, like `network_id`.
     #[uniffi(default)]
     pub auth: Option<String>,
+    /// Open this device's terminals over Mosh (0.8), or over SSH when it is
+    /// not possible (`TerminalHandle.noMosh`). `nil`: inherit (off).
+    #[uniffi(default)]
+    pub mosh: Option<bool>,
+    /// UDP port of the host for Mosh, or range (`60000:60010`; see
+    /// `moshPorts`). `nil`: inherit, or Mosh's own (60001–60999).
+    #[uniffi(default)]
+    pub mosh_ports: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Enum)]
@@ -235,6 +243,8 @@ impl From<cm::HostSettings> for HostSettings {
             proxy: s.proxy.map(Into::into),
             network_id: s.network_id.map(|i| i.to_string()),
             auth: s.auth.map(|a| a.as_str().to_string()),
+            mosh: s.mosh,
+            mosh_ports: s.mosh_ports,
         }
     }
 }
@@ -268,8 +278,20 @@ impl TryFrom<HostSettings> for cm::HostSettings {
                 .auth
                 .filter(|a| !a.trim().is_empty())
                 .map(|a| cm::HostAuth::parse(&a)),
+            mosh: s.mosh,
+            mosh_ports: s
+                .mosh_ports
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty()),
         })
     }
+}
+
+/// The UDP port or range for `HostSettings.moshPorts` as it is saved
+/// (`60001`, `60000:60010`), from what someone types. `nil`: it is neither.
+#[uniffi::export]
+pub fn mosh_ports(text: String) -> Option<String> {
+    termoak_ssh::mosh::parse_ports(&text)
 }
 
 // ---------------------------------------------------------------------------

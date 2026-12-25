@@ -944,6 +944,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_termoak_ffi_checksum_func_init_logging(
     ): Int
+    external fun uniffi_termoak_ffi_checksum_func_mosh_ports(
+    ): Int
     external fun uniffi_termoak_ffi_checksum_func_account_display_email(
     ): Int
     external fun uniffi_termoak_ffi_checksum_func_account_display_label(
@@ -1600,6 +1602,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_sshsession_sftp_write(
     ): Int
+    external fun uniffi_termoak_ffi_checksum_method_sshsession_ssh_closed(
+    ): Int
     external fun uniffi_termoak_ffi_checksum_method_sshsession_start_auto_forwards(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_sshsession_start_forward(
@@ -1608,9 +1612,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_close_terminal(
     ): Int
+    external fun uniffi_termoak_ffi_checksum_method_terminalhandle_is_mosh(
+    ): Int
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_is_telnet(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_latency_ms(
+    ): Int
+    external fun uniffi_termoak_ffi_checksum_method_terminalhandle_network_changed(
+    ): Int
+    external fun uniffi_termoak_ffi_checksum_method_terminalhandle_no_mosh(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_protocol(
     ): Int
@@ -1619,6 +1629,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_resize(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_session(
+    ): Int
+    external fun uniffi_termoak_ffi_checksum_method_terminalhandle_silent_secs(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_terminalhandle_snapshot(
     ): Int
@@ -2847,6 +2859,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_termoak_ffi_fn_method_sshsession_sftp_write(`ptr`: Long,`path`: RustBuffer.ByValue,`data`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_termoak_ffi_fn_method_sshsession_ssh_closed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_termoak_ffi_fn_method_sshsession_start_auto_forwards(`ptr`: Long,
     ): Long
     external fun uniffi_termoak_ffi_fn_method_sshsession_start_forward(`ptr`: Long,`forwardId`: RustBuffer.ByValue,
@@ -2859,10 +2873,16 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_close_terminal(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_termoak_ffi_fn_method_terminalhandle_is_mosh(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_is_telnet(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_latency_ms(`ptr`: Long,`timeoutMs`: Int,
     ): Long
+    external fun uniffi_termoak_ffi_fn_method_terminalhandle_network_changed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_termoak_ffi_fn_method_terminalhandle_no_mosh(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_protocol(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_recording_path(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2871,6 +2891,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_termoak_ffi_fn_method_terminalhandle_silent_secs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_method_terminalhandle_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3467,6 +3489,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_func_init_logging(`level`: RustBuffer.ByValue,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_termoak_ffi_fn_func_mosh_ports(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_func_account_display_email(`names`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_termoak_ffi_fn_func_account_display_label(`names`: RustBuffer.ByValue,`accountId`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,`server`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3720,6 +3744,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_func_init_logging() and 0xFFFF) != 8284) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_termoak_ffi_checksum_func_mosh_ports() and 0xFFFF) != 28527) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_func_account_display_email() and 0xFFFF) != 25844) {
@@ -4652,7 +4679,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_detect_os_info() and 0xFFFF) != 52466) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_disconnect() and 0xFFFF) != 29129) {
+    if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_disconnect() and 0xFFFF) != 38111) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_exec() and 0xFFFF) != 49554) {
@@ -4661,7 +4688,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_host_id() and 0xFFFF) != 12664) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_is_closed() and 0xFFFF) != 14205) {
+    if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_is_closed() and 0xFFFF) != 10151) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_is_telnet() and 0xFFFF) != 55522) {
@@ -4706,6 +4733,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_sftp_write() and 0xFFFF) != 12024) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_ssh_closed() and 0xFFFF) != 30006) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_termoak_ffi_checksum_method_sshsession_start_auto_forwards() and 0xFFFF) != 31826) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4718,10 +4748,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_close_terminal() and 0xFFFF) != 33997) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_is_mosh() and 0xFFFF) != 52578) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_is_telnet() and 0xFFFF) != 8248) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_latency_ms() and 0xFFFF) != 10588) {
+    if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_latency_ms() and 0xFFFF) != 28399) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_network_changed() and 0xFFFF) != 53370) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_no_mosh() and 0xFFFF) != 19900) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_protocol() and 0xFFFF) != 11568) {
@@ -4734,6 +4773,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_session() and 0xFFFF) != 26226) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_silent_secs() and 0xFFFF) != 47650) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_terminalhandle_snapshot() and 0xFFFF) != 22927) {
@@ -5174,7 +5216,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_join_link() and 0xFFFF) != 12633) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_share_terminal() and 0xFFFF) != 8801) {
+    if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_share_terminal() and 0xFFFF) != 51826) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_subscribe_events() and 0xFFFF) != 13941) {
@@ -5321,7 +5363,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_connect() and 0xFFFF) != 336) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_connect_terminal() and 0xFFFF) != 25364) {
+    if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_connect_terminal() and 0xFFFF) != 19039) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_access_policies() and 0xFFFF) != 60744) {
@@ -16455,7 +16497,7 @@ public interface SshSessionInterface {
     
     /**
      * Closes the connection (and with it its terminals, SFTP and tunnels).
-     * Telnet: closes the terminal.
+     * Telnet and Mosh: closes the terminal too.
      */
     suspend fun `disconnect`()
     
@@ -16466,6 +16508,9 @@ public interface SshSessionInterface {
     
     fun `hostId`(): kotlin.String
     
+    /**
+     * For the session of a Mosh terminal: whether the terminal ended.
+     */
     fun `isClosed`(): kotlin.Boolean
     
     /**
@@ -16544,6 +16589,13 @@ public interface SshSessionInterface {
      * Writes (creates or overwrites) a file.
      */
     suspend fun `sftpWrite`(`path`: kotlin.String, `data`: kotlin.ByteArray)
+    
+    /**
+     * The SSH connection (files, tunnels, commands) is closed. The terminal
+     * of a Mosh session may go on without it: after a change of network,
+     * connect again to open files.
+     */
+    fun `sshClosed`(): kotlin.Boolean
     
     /**
      * Starts the host's tunnels marked `auto_start`. Those that fail are
@@ -16765,7 +16817,7 @@ open class SshSession: Disposable, AutoCloseable, SshSessionInterface
     
     /**
      * Closes the connection (and with it its terminals, SFTP and tunnels).
-     * Telnet: closes the terminal.
+     * Telnet and Mosh: closes the terminal too.
      */
     @Throws(TermoakException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16827,7 +16879,10 @@ open class SshSession: Disposable, AutoCloseable, SshSessionInterface
     }
     
 
-    override fun `isClosed`(): kotlin.Boolean {
+    
+    /**
+     * For the session of a Mosh terminal: whether the terminal ended.
+     */override fun `isClosed`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
@@ -17197,6 +17252,24 @@ open class SshSession: Disposable, AutoCloseable, SshSessionInterface
         TermoakException.ErrorHandler,
     )
     }
+
+    
+    /**
+     * The SSH connection (files, tunnels, commands) is closed. The terminal
+     * of a Mosh session may go on without it: after a change of network,
+     * connect again to open files.
+     */override fun `sshClosed`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_termoak_ffi_fn_method_sshsession_ssh_closed(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -17711,7 +17784,7 @@ public object FfiConverterTypeSsoLoopback: FfiConverter<SsoLoopback, Long> {
 
 
 /**
- * Open local terminal, over SSH or Telnet. It is closed with
+ * Open local terminal, over SSH, Mosh or Telnet. It is closed with
  * [`TerminalHandle::close_terminal`] or when dropped. The
  * `TerminalListener` is retained until the terminal closes.
  */
@@ -17725,18 +17798,38 @@ public interface TerminalHandleInterface {
     fun `closeTerminal`()
     
     /**
+     * Mosh terminal: it goes on through changes of network and when the
+     * device sleeps, so do not close it or connect again when that happens.
+     * Its SSH connection does not (`SshSession.sshClosed`).
+     */
+    fun `isMosh`(): kotlin.Boolean
+    
+    /**
      * Telnet terminal (unencrypted; no SFTP, tunnels or commands).
      */
     fun `isTelnet`(): kotlin.Boolean
     
     /**
      * Round trip to the host in milliseconds: an SSH keep-alive on the
-     * connection, or a Telnet `TIMING-MARK` sent behind what is typed.
+     * connection, a Telnet `TIMING-MARK` sent behind what is typed, or the
+     * one Mosh measures all the time (an error while the host is silent).
      * Measured apart: the output keeps flowing meanwhile. Errors: `Closed`,
      * `Connection` (timed out) or, on a Telnet host that does not answer
      * timing marks (a raw TCP service), `Invalid`.
      */
     suspend fun `latencyMs`(`timeoutMs`: kotlin.UInt = 5000u): kotlin.Double
+    
+    /**
+     * Tell it when the device changes network or the app comes back to the
+     * foreground: a Mosh terminal answers at once instead of in some
+     * seconds. The others ignore it.
+     */
+    fun `networkChanged`()
+    
+    /**
+     * The host asks for Mosh, but this is an SSH terminal: why.
+     */
+    fun `noMosh`(): MoshProblem?
     
     /**
      * `ssh` or `telnet`.
@@ -17758,6 +17851,12 @@ public interface TerminalHandleInterface {
      * Telnet terminal its SSH-only calls answer `NotSupportedForTelnet`.
      */
     fun `session`(): SshSession
+    
+    /**
+     * Seconds without news of the host, once there are too many for a Mosh
+     * terminal ("No answer for 12 s"). `None`: all is well, or not Mosh.
+     */
+    fun `silentSecs`(): kotlin.UInt?
     
     /**
      * Current history (up to 4 MiB) to redraw the screen.
@@ -17786,7 +17885,7 @@ public interface TerminalHandleInterface {
 }
 
 /**
- * Open local terminal, over SSH or Telnet. It is closed with
+ * Open local terminal, over SSH, Mosh or Telnet. It is closed with
  * [`TerminalHandle::close_terminal`] or when dropped. The
  * `TerminalListener` is retained until the terminal closes.
  */
@@ -17910,6 +18009,24 @@ open class TerminalHandle: Disposable, AutoCloseable, TerminalHandleInterface
 
     
     /**
+     * Mosh terminal: it goes on through changes of network and when the
+     * device sleeps, so do not close it or connect again when that happens.
+     * Its SSH connection does not (`SshSession.sshClosed`).
+     */override fun `isMosh`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_termoak_ffi_fn_method_terminalhandle_is_mosh(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Telnet terminal (unencrypted; no SFTP, tunnels or commands).
      */override fun `isTelnet`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -17927,7 +18044,8 @@ open class TerminalHandle: Disposable, AutoCloseable, TerminalHandleInterface
     
     /**
      * Round trip to the host in milliseconds: an SSH keep-alive on the
-     * connection, or a Telnet `TIMING-MARK` sent behind what is typed.
+     * connection, a Telnet `TIMING-MARK` sent behind what is typed, or the
+     * one Mosh measures all the time (an error while the host is silent).
      * Measured apart: the output keeps flowing meanwhile. Errors: `Closed`,
      * `Connection` (timed out) or, on a Telnet host that does not answer
      * timing marks (a raw TCP service), `Invalid`.
@@ -17952,6 +18070,39 @@ open class TerminalHandle: Disposable, AutoCloseable, TerminalHandleInterface
         TermoakException.ErrorHandler,
     )
     }
+
+    
+    /**
+     * Tell it when the device changes network or the app comes back to the
+     * foreground: a Mosh terminal answers at once instead of in some
+     * seconds. The others ignore it.
+     */override fun `networkChanged`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_termoak_ffi_fn_method_terminalhandle_network_changed(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The host asks for Mosh, but this is an SSH terminal: why.
+     */override fun `noMosh`(): MoshProblem? {
+            return FfiConverterOptionalTypeMoshProblem.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_termoak_ffi_fn_method_terminalhandle_no_mosh(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -18012,6 +18163,23 @@ open class TerminalHandle: Disposable, AutoCloseable, TerminalHandleInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_termoak_ffi_fn_method_terminalhandle_session(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Seconds without news of the host, once there are too many for a Mosh
+     * terminal ("No answer for 12 s"). `None`: all is well, or not Mosh.
+     */override fun `silentSecs`(): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_termoak_ffi_fn_method_terminalhandle_silent_secs(
         it,
         _status)
 }
@@ -20280,7 +20448,7 @@ public interface TermoakCoreInterface {
     
     /**
      * Shares a local terminal through the server with the given title. Then
-     * invite with `invite_user` or `invite_link`. SSH and Telnet terminals.
+     * invite with `invite_user` or `invite_link`. SSH, Mosh and Telnet terminals.
      */
     suspend fun `shareTerminal`(`terminal`: TerminalHandle, `title`: kotlin.String): SharedTerminal
     
@@ -20597,6 +20765,9 @@ public interface TermoakCoreInterface {
      * Telnet hosts automatically"), the host's username and password answer
      * its first `login:` and `Password:` prompts, each once, during the
      * first 30 seconds. Jump hosts on a Telnet host give `Invalid`.
+     *
+     * Hosts set to use Mosh open a Mosh terminal (`TerminalHandle.isMosh`)
+     * or, when it is not possible, an SSH one (`TerminalHandle.noMosh`).
      *
      * `record`: record the terminal (asciicast, in the app's data folder;
      * `TerminalHandle::recording_path`), also when the host does not ask
@@ -24436,7 +24607,7 @@ open class TermoakCore: Disposable, AutoCloseable, TermoakCoreInterface
     
     /**
      * Shares a local terminal through the server with the given title. Then
-     * invite with `invite_user` or `invite_link`. SSH and Telnet terminals.
+     * invite with `invite_user` or `invite_link`. SSH, Mosh and Telnet terminals.
      */
     @Throws(TermoakException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -25729,6 +25900,9 @@ open class TermoakCore: Disposable, AutoCloseable, TermoakCoreInterface
      * Telnet hosts automatically"), the host's username and password answer
      * its first `login:` and `Password:` prompts, each once, during the
      * first 30 seconds. Jump hosts on a Telnet host give `Invalid`.
+     *
+     * Hosts set to use Mosh open a Mosh terminal (`TerminalHandle.isMosh`)
+     * or, when it is not possible, an SSH one (`TerminalHandle.noMosh`).
      *
      * `record`: record the terminal (asciicast, in the app's data folder;
      * `TerminalHandle::recording_path`), also when the host does not ask
@@ -33277,6 +33451,18 @@ data class HostSettings (
      * any other value you do not know, like `network_id`.
      */
     var `auth`: kotlin.String? = null 
+    , 
+    /**
+     * Open this device's terminals over Mosh (0.8), or over SSH when it is
+     * not possible (`TerminalHandle.noMosh`). `nil`: inherit (off).
+     */
+    var `mosh`: kotlin.Boolean? = null 
+    , 
+    /**
+     * UDP port of the host for Mosh, or range (`60000:60010`; see
+     * `moshPorts`). `nil`: inherit, or Mosh's own (60001–60999).
+     */
+    var `moshPorts`: kotlin.String? = null 
     
 ){
     
@@ -33308,6 +33494,8 @@ public object FfiConverterTypeHostSettings: FfiConverterRustBuffer<HostSettings>
             FfiConverterOptionalTypeHostProxy.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -33326,7 +33514,9 @@ public object FfiConverterTypeHostSettings: FfiConverterRustBuffer<HostSettings>
             FfiConverterOptionalBoolean.allocationSize(value.`recordSessions`) +
             FfiConverterOptionalTypeHostProxy.allocationSize(value.`proxy`) +
             FfiConverterOptionalString.allocationSize(value.`networkId`) +
-            FfiConverterOptionalString.allocationSize(value.`auth`)
+            FfiConverterOptionalString.allocationSize(value.`auth`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`mosh`) +
+            FfiConverterOptionalString.allocationSize(value.`moshPorts`)
     )
 
     override fun write(value: HostSettings, buf: ByteBuffer) {
@@ -33345,6 +33535,8 @@ public object FfiConverterTypeHostSettings: FfiConverterRustBuffer<HostSettings>
             FfiConverterOptionalTypeHostProxy.write(value.`proxy`, buf)
             FfiConverterOptionalString.write(value.`networkId`, buf)
             FfiConverterOptionalString.write(value.`auth`, buf)
+            FfiConverterOptionalBoolean.write(value.`mosh`, buf)
+            FfiConverterOptionalString.write(value.`moshPorts`, buf)
     }
 }
 
@@ -34305,6 +34497,57 @@ public object FfiConverterTypeLinkInvite: FfiConverterRustBuffer<LinkInvite> {
             FfiConverterBoolean.write(value.`requireApproval`, buf)
             FfiConverterUInt.write(value.`participants`, buf)
             FfiConverterOptionalLong.write(value.`expiresAt`, buf)
+    }
+}
+
+
+
+/**
+ * Why the terminal of a host set to use Mosh was opened over SSH.
+ */
+data class MoshProblem (
+    /**
+     * `not_installed` (the host has no `mosh-server`), `route` (it is
+     * reached through jump hosts, a proxy or a private network), `no_udp`
+     * (a firewall drops its UDP `port`) or `failed` (`detail`: what it said).
+     */
+    var `code`: kotlin.String
+    , 
+    var `port`: kotlin.UInt?
+    , 
+    var `detail`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMoshProblem: FfiConverterRustBuffer<MoshProblem> {
+    override fun read(buf: ByteBuffer): MoshProblem {
+        return MoshProblem(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MoshProblem) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterOptionalUInt.allocationSize(value.`port`) +
+            FfiConverterOptionalString.allocationSize(value.`detail`)
+    )
+
+    override fun write(value: MoshProblem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterOptionalUInt.write(value.`port`, buf)
+            FfiConverterOptionalString.write(value.`detail`, buf)
     }
 }
 
@@ -46698,6 +46941,38 @@ public object FfiConverterOptionalTypeLastCommandInfo: FfiConverterRustBuffer<La
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeMoshProblem: FfiConverterRustBuffer<MoshProblem?> {
+    override fun read(buf: ByteBuffer): MoshProblem? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMoshProblem.read(buf)
+    }
+
+    override fun allocationSize(value: MoshProblem?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMoshProblem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MoshProblem?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMoshProblem.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeNetworkSecrets: FfiConverterRustBuffer<NetworkSecrets?> {
     override fun read(buf: ByteBuffer): NetworkSecrets? {
         if (buf.get().toInt() == 0) {
@@ -50111,6 +50386,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         
         FfiConverterTypeLogLevel.lower(`level`),
         FfiConverterTypeLogListener.lower(`listener`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The UDP port or range for `HostSettings.moshPorts` as it is saved
+         * (`60001`, `60000:60010`), from what someone types. `nil`: it is neither.
+         */ fun `moshPorts`(`text`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_termoak_ffi_fn_func_mosh_ports(
+    
+        
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

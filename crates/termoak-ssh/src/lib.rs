@@ -13,6 +13,7 @@ pub mod exec;
 pub mod forward;
 pub mod keys;
 pub mod monitor;
+pub mod mosh;
 pub mod net;
 pub mod ops;
 pub mod pool;
@@ -32,6 +33,7 @@ pub use error::{Result, SshError};
 pub use exec::{ExecOptions, ExecOutput};
 pub use forward::{ForwardHandle, ForwardSpec, ForwardStats};
 pub use monitor::{DiskUsage, HostMetrics, ProcessInfo, collect_metrics, parse_metrics};
+pub use mosh::{MoshOptions, MoshSession, MoshUnavailable};
 pub use net::{BoxedStream, DialRequest, Dialer, NetworkDialer};
 pub use ops::{
     ContainerAction, CronJob, CronSummary, DockerContainer, DockerSummary, FirewallRule,

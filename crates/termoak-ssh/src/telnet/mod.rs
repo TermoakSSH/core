@@ -128,7 +128,7 @@ impl TelnetSession {
     ) -> Result<Arc<Self>> {
         check_target(target)?;
         let address = target.host.address.as_str();
-        let stream =
+        let (stream, _) =
             crate::net::open_first_hop(target, opts.dialer.as_ref(), opts.connect_timeout).await?;
         let info = TelnetInfo {
             label: target.host.label.clone(),

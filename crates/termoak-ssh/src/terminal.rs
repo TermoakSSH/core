@@ -398,13 +398,14 @@ impl TerminalSession {
     }
 }
 
-/// A terminal from this device to a host: SSH or Telnet. Both have the same
-/// shape (scrollback and live output, input, resize, status); what only SSH
-/// has (the connection, for SFTP, tunnels and OS detection) is
+/// A terminal from this device to a host: SSH, Mosh or Telnet. All have the
+/// same shape (scrollback and live output, input, resize, status); what only
+/// SSH has (the connection, for SFTP, tunnels and OS detection) is
 /// [`Terminal::connection`].
 #[derive(Clone)]
 pub enum Terminal {
     Ssh(Arc<TerminalSession>),
+    Mosh(Arc<crate::mosh::MoshSession>),
     Telnet(Arc<crate::telnet::TelnetSession>),
 }
 
@@ -412,6 +413,7 @@ impl std::fmt::Debug for Terminal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Terminal::Ssh(t) => f.debug_tuple("Ssh").field(t.connection()).finish(),
+            Terminal::Mosh(t) => f.debug_tuple("Mosh").field(t.connection()).finish(),
             Terminal::Telnet(t) => f.debug_tuple("Telnet").field(t).finish(),
         }
     }
@@ -420,6 +422,12 @@ impl std::fmt::Debug for Terminal {
 impl From<Arc<TerminalSession>> for Terminal {
     fn from(t: Arc<TerminalSession>) -> Self {
         Terminal::Ssh(t)
+    }
+}
+
+impl From<Arc<crate::mosh::MoshSession>> for Terminal {
+    fn from(t: Arc<crate::mosh::MoshSession>) -> Self {
+        Terminal::Mosh(t)
     }
 }
 
@@ -434,10 +442,33 @@ impl Terminal {
         matches!(self, Terminal::Telnet(_))
     }
 
-    /// The SSH connection (SFTP, tunnels, exec); `None` for Telnet.
+    pub fn is_mosh(&self) -> bool {
+        matches!(self, Terminal::Mosh(_))
+    }
+
+    /// The device has another network, or woke up. Only Mosh survives it: the
+    /// others do nothing.
+    pub async fn network_changed(&self) {
+        if let Terminal::Mosh(t) = self {
+            t.network_changed().await;
+        }
+    }
+
+    /// How long a Mosh terminal has been without news of the host (see
+    /// [`MoshSession::silent_for`](crate::mosh::MoshSession::silent_for)).
+    pub fn silent_for(&self) -> Option<std::time::Duration> {
+        match self {
+            Terminal::Mosh(t) => t.silent_for(),
+            _ => None,
+        }
+    }
+
+    /// The SSH connection (SFTP, tunnels, exec); `None` for Telnet. For Mosh,
+    /// the one it was started with: it may be closed already.
     pub fn connection(&self) -> Option<&Arc<Connection>> {
         match self {
             Terminal::Ssh(t) => Some(t.connection()),
+            Terminal::Mosh(t) => Some(t.connection()),
             Terminal::Telnet(_) => None,
         }
     }
@@ -449,6 +480,7 @@ impl Terminal {
     pub fn hub(&self) -> &Arc<OutputHub> {
         match self {
             Terminal::Ssh(t) => t.hub(),
+            Terminal::Mosh(t) => t.hub(),
             Terminal::Telnet(t) => t.hub(),
         }
     }
@@ -456,6 +488,7 @@ impl Terminal {
     pub async fn write(&self, data: impl Into<Bytes>) -> Result<()> {
         match self {
             Terminal::Ssh(t) => t.write(data).await,
+            Terminal::Mosh(t) => t.write(data).await,
             Terminal::Telnet(t) => t.write(data).await,
         }
     }
@@ -463,6 +496,7 @@ impl Terminal {
     pub async fn set_input_author(&self, author: InputAuthor) -> Result<()> {
         match self {
             Terminal::Ssh(t) => t.set_input_author(author).await,
+            Terminal::Mosh(t) => t.set_input_author(author).await,
             Terminal::Telnet(t) => t.set_input_author(author).await,
         }
     }
@@ -470,6 +504,7 @@ impl Terminal {
     pub async fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         match self {
             Terminal::Ssh(t) => t.resize(cols, rows).await,
+            Terminal::Mosh(t) => t.resize(cols, rows).await,
             Terminal::Telnet(t) => t.resize(cols, rows).await,
         }
     }
@@ -477,15 +512,17 @@ impl Terminal {
     pub async fn close(&self) {
         match self {
             Terminal::Ssh(t) => t.close().await,
+            Terminal::Mosh(t) => t.close().await,
             Terminal::Telnet(t) => t.close().await,
         }
     }
 
-    /// Round trip to the host: an SSH keep-alive on the connection, or a
-    /// Telnet timing mark.
+    /// Round trip to the host: an SSH keep-alive on the connection, a Telnet
+    /// timing mark, or the one Mosh measures all the time.
     pub async fn latency(&self, timeout: std::time::Duration) -> Result<std::time::Duration> {
         match self {
             Terminal::Ssh(t) => t.connection().latency(timeout).await,
+            Terminal::Mosh(t) => t.latency(),
             Terminal::Telnet(t) => t.latency(timeout).await,
         }
     }
@@ -493,6 +530,7 @@ impl Terminal {
     pub fn status(&self) -> TermStatus {
         match self {
             Terminal::Ssh(t) => t.status(),
+            Terminal::Mosh(t) => t.status(),
             Terminal::Telnet(t) => t.status(),
         }
     }
@@ -500,6 +538,7 @@ impl Terminal {
     pub fn watch_status(&self) -> watch::Receiver<TermStatus> {
         match self {
             Terminal::Ssh(t) => t.watch_status(),
+            Terminal::Mosh(t) => t.watch_status(),
             Terminal::Telnet(t) => t.watch_status(),
         }
     }
@@ -507,6 +546,7 @@ impl Terminal {
     pub fn size(&self) -> (u16, u16) {
         match self {
             Terminal::Ssh(t) => t.size(),
+            Terminal::Mosh(t) => t.size(),
             Terminal::Telnet(t) => t.size(),
         }
     }
@@ -514,6 +554,7 @@ impl Terminal {
     pub fn recording_path(&self) -> Option<std::path::PathBuf> {
         match self {
             Terminal::Ssh(t) => t.recording_path(),
+            Terminal::Mosh(t) => t.recording_path(),
             Terminal::Telnet(t) => t.recording_path(),
         }
     }

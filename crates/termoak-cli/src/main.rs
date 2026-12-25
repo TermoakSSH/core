@@ -476,8 +476,9 @@ async fn run(cli: Cli) -> Result<()> {
                 eprintln!("Connecting to {}…", h.label);
                 let conn = ws.connect(h.id, prompter, agent).await?;
                 let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
-                let t = ws.open_terminal(h.id, conn, cols, rows, record).await?;
-                term::run_local(t).await?;
+                let opened = ws.open_terminal(h.id, conn, cols, rows, record).await?;
+                term::explain_no_mosh(&opened);
+                term::run_local(opened.terminal).await?;
             }
         }
         Command::Exec {
@@ -784,7 +785,9 @@ async fn run(cli: Cli) -> Result<()> {
                 .connect(h.id, Arc::new(prompt::CliPrompter), false)
                 .await?;
             let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
-            let t = ws.open_terminal(h.id, conn, cols, rows, false).await?;
+            let opened = ws.open_terminal(h.id, conn, cols, rows, false).await?;
+            term::explain_no_mosh(&opened);
+            let t = opened.terminal;
             let share = termoak_client::relay::RelayShare::start(&api, t.clone(), &h.label).await?;
             // The terminal here cannot show requests: nobody waits to come in
             // and, with --control, the keyboard is granted when asked for.

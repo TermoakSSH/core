@@ -252,6 +252,15 @@ pub struct HostSettings {
     /// stored value.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     pub auth: Option<HostAuth>,
+    /// Open the terminals of the apps over Mosh (0.8): they survive changes
+    /// of network and hide the latency. The host needs `mosh-server` and its
+    /// UDP ports open; otherwise they open over SSH. The sessions of the
+    /// server always use SSH (they do not need it). Always serialized, like
+    /// `network_id`.
+    pub mosh: Option<bool>,
+    /// UDP port of the host for Mosh, or range (`60000:60010`); `None`:
+    /// Mosh's own (60001–60999). Always serialized, like `network_id`.
+    pub mosh_ports: Option<String>,
 }
 
 /// Authentication method of a host (`HostSettings::auth`). Serialized as a
@@ -348,6 +357,8 @@ impl HostSettings {
             proxy: over.proxy.clone().or_else(|| self.proxy.clone()),
             network_id: over.network_id.or(self.network_id),
             auth: over.auth.clone().or_else(|| self.auth.clone()),
+            mosh: over.mosh.or(self.mosh),
+            mosh_ports: over.mosh_ports.clone().or_else(|| self.mosh_ports.clone()),
         }
     }
 }

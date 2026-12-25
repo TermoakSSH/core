@@ -12,7 +12,7 @@ use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use termoak_core::Id;
-use termoak_ssh::TerminalSession;
+use termoak_ssh::Terminal;
 use termoak_ssh::terminal::OutputHub;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -23,7 +23,7 @@ use crate::api::{ApiClient, WsStream};
 use crate::error::{ClientError, Result};
 use crate::remote::{Participant, owner_msg};
 
-/// A terminal on this computer that is not an SSH session (shell, serial
+/// A terminal on this computer that does not go to a host (shell, serial
 /// port): whoever draws it copies its output to `hub`, receives what the
 /// guests type on `input` and signals `closed` when it ends.
 #[derive(Clone)]
@@ -36,28 +36,28 @@ pub struct LocalTerm {
 
 /// What is shared.
 enum Source {
-    Ssh(Arc<TerminalSession>),
+    Host(Terminal),
     Local(LocalTerm),
 }
 
 impl Source {
     fn size(&self) -> (u16, u16) {
         match self {
-            Source::Ssh(t) => t.size(),
+            Source::Host(t) => t.size(),
             Source::Local(l) => l.size,
         }
     }
 
     fn attach(&self) -> (Bytes, tokio::sync::broadcast::Receiver<Bytes>) {
         match self {
-            Source::Ssh(t) => t.attach(),
+            Source::Host(t) => t.attach(),
             Source::Local(l) => l.hub.attach(),
         }
     }
 
     async fn write(&self, input: Bytes) {
         match self {
-            Source::Ssh(t) => {
+            Source::Host(t) => {
                 let _ = t.write(input).await;
             }
             Source::Local(l) => {
@@ -69,7 +69,7 @@ impl Source {
     /// Resolves when the terminal ends.
     async fn closed(&self) {
         match self {
-            Source::Ssh(t) => {
+            Source::Host(t) => {
                 let mut status = t.watch_status();
                 while !status.borrow().is_closed() {
                     if status.changed().await.is_err() {
@@ -146,12 +146,12 @@ enum End {
 const RECONNECT_FOR: Duration = Duration::from_secs(10 * 60);
 
 impl RelayShare {
-    /// Starts sharing `term` with the given title.
-    pub async fn start(api: &ApiClient, term: Arc<TerminalSession>, title: &str) -> Result<Self> {
-        Self::start_source(api, Source::Ssh(term), title).await
+    /// Starts sharing `term` (SSH, Mosh or Telnet) with the given title.
+    pub async fn start(api: &ApiClient, term: impl Into<Terminal>, title: &str) -> Result<Self> {
+        Self::start_source(api, Source::Host(term.into()), title).await
     }
 
-    /// Shares a non-SSH terminal of this computer.
+    /// Shares a terminal of this computer without a host.
     pub async fn start_local(api: &ApiClient, term: LocalTerm, title: &str) -> Result<Self> {
         Self::start_source(api, Source::Local(term), title).await
     }

@@ -7709,7 +7709,7 @@ public protocol SshSessionProtocol: AnyObject, Sendable {
     
     /**
      * Closes the connection (and with it its terminals, SFTP and tunnels).
-     * Telnet: closes the terminal.
+     * Telnet and Mosh: closes the terminal too.
      */
     func disconnect() async throws 
     
@@ -7720,6 +7720,9 @@ public protocol SshSessionProtocol: AnyObject, Sendable {
     
     func hostId()  -> String
     
+    /**
+     * For the session of a Mosh terminal: whether the terminal ended.
+     */
     func isClosed()  -> Bool
     
     /**
@@ -7798,6 +7801,13 @@ public protocol SshSessionProtocol: AnyObject, Sendable {
      * Writes (creates or overwrites) a file.
      */
     func sftpWrite(path: String, data: Data) async throws 
+    
+    /**
+     * The SSH connection (files, tunnels, commands) is closed. The terminal
+     * of a Mosh session may go on without it: after a change of network,
+     * connect again to open files.
+     */
+    func sshClosed()  -> Bool
     
     /**
      * Starts the host's tunnels marked `auto_start`. Those that fail are
@@ -7950,7 +7960,7 @@ open func detectOsInfo()async throws  -> RemoteOs?  {
     
     /**
      * Closes the connection (and with it its terminals, SFTP and tunnels).
-     * Telnet: closes the terminal.
+     * Telnet and Mosh: closes the terminal too.
      */
 open func disconnect()async throws   {
     return
@@ -7996,6 +8006,9 @@ open func hostId() -> String  {
 })
 }
     
+    /**
+     * For the session of a Mosh terminal: whether the terminal ended.
+     */
 open func isClosed() -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
         uniffiCallStatus in
@@ -8265,6 +8278,20 @@ open func sftpWrite(path: String, data: Data)async throws   {
 }
     
     /**
+     * The SSH connection (files, tunnels, commands) is closed. The terminal
+     * of a Mosh session may go on without it: after a change of network,
+     * connect again to open files.
+     */
+open func sshClosed() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_termoak_ffi_fn_method_sshsession_ssh_closed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Starts the host's tunnels marked `auto_start`. Those that fail are
      * skipped (and the error is logged). Telnet: `NotSupportedForTelnet`.
      */
@@ -8528,7 +8555,7 @@ public func FfiConverterTypeSsoLoopback_lower(_ value: SsoLoopback) -> UInt64 {
 
 
 /**
- * Open local terminal, over SSH or Telnet. It is closed with
+ * Open local terminal, over SSH, Mosh or Telnet. It is closed with
  * [`TerminalHandle::close_terminal`] or when dropped. The
  * `TerminalListener` is retained until the terminal closes.
  */
@@ -8542,18 +8569,38 @@ public protocol TerminalHandleProtocol: AnyObject, Sendable {
     func closeTerminal() 
     
     /**
+     * Mosh terminal: it goes on through changes of network and when the
+     * device sleeps, so do not close it or connect again when that happens.
+     * Its SSH connection does not (`SshSession.sshClosed`).
+     */
+    func isMosh()  -> Bool
+    
+    /**
      * Telnet terminal (unencrypted; no SFTP, tunnels or commands).
      */
     func isTelnet()  -> Bool
     
     /**
      * Round trip to the host in milliseconds: an SSH keep-alive on the
-     * connection, or a Telnet `TIMING-MARK` sent behind what is typed.
+     * connection, a Telnet `TIMING-MARK` sent behind what is typed, or the
+     * one Mosh measures all the time (an error while the host is silent).
      * Measured apart: the output keeps flowing meanwhile. Errors: `Closed`,
      * `Connection` (timed out) or, on a Telnet host that does not answer
      * timing marks (a raw TCP service), `Invalid`.
      */
     func latencyMs(timeoutMs: UInt32) async throws  -> Double
+    
+    /**
+     * Tell it when the device changes network or the app comes back to the
+     * foreground: a Mosh terminal answers at once instead of in some
+     * seconds. The others ignore it.
+     */
+    func networkChanged() 
+    
+    /**
+     * The host asks for Mosh, but this is an SSH terminal: why.
+     */
+    func noMosh()  -> MoshProblem?
     
     /**
      * `ssh` or `telnet`.
@@ -8575,6 +8622,12 @@ public protocol TerminalHandleProtocol: AnyObject, Sendable {
      * Telnet terminal its SSH-only calls answer `NotSupportedForTelnet`.
      */
     func session()  -> SshSession
+    
+    /**
+     * Seconds without news of the host, once there are too many for a Mosh
+     * terminal ("No answer for 12 s"). `None`: all is well, or not Mosh.
+     */
+    func silentSecs()  -> UInt32?
     
     /**
      * Current history (up to 4 MiB) to redraw the screen.
@@ -8601,7 +8654,7 @@ public protocol TerminalHandleProtocol: AnyObject, Sendable {
     
 }
 /**
- * Open local terminal, over SSH or Telnet. It is closed with
+ * Open local terminal, over SSH, Mosh or Telnet. It is closed with
  * [`TerminalHandle::close_terminal`] or when dropped. The
  * `TerminalListener` is retained until the terminal closes.
  */
@@ -8672,6 +8725,20 @@ open func closeTerminal()  {try! rustCall() {
 }
     
     /**
+     * Mosh terminal: it goes on through changes of network and when the
+     * device sleeps, so do not close it or connect again when that happens.
+     * Its SSH connection does not (`SshSession.sshClosed`).
+     */
+open func isMosh() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_termoak_ffi_fn_method_terminalhandle_is_mosh(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Telnet terminal (unencrypted; no SFTP, tunnels or commands).
      */
 open func isTelnet() -> Bool  {
@@ -8685,7 +8752,8 @@ open func isTelnet() -> Bool  {
     
     /**
      * Round trip to the host in milliseconds: an SSH keep-alive on the
-     * connection, or a Telnet `TIMING-MARK` sent behind what is typed.
+     * connection, a Telnet `TIMING-MARK` sent behind what is typed, or the
+     * one Mosh measures all the time (an error while the host is silent).
      * Measured apart: the output keeps flowing meanwhile. Errors: `Closed`,
      * `Connection` (timed out) or, on a Telnet host that does not answer
      * timing marks (a raw TCP service), `Invalid`.
@@ -8704,6 +8772,31 @@ open func latencyMs(timeoutMs: UInt32 = UInt32(5000))async throws  -> Double  {
             liftFunc: FfiConverterDouble.lift,
             errorHandler: FfiConverterTypeTermoakError_lift
         )
+}
+    
+    /**
+     * Tell it when the device changes network or the app comes back to the
+     * foreground: a Mosh terminal answers at once instead of in some
+     * seconds. The others ignore it.
+     */
+open func networkChanged()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_termoak_ffi_fn_method_terminalhandle_network_changed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The host asks for Mosh, but this is an SSH terminal: why.
+     */
+open func noMosh() -> MoshProblem?  {
+    return try!  FfiConverterOptionTypeMoshProblem.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_termoak_ffi_fn_method_terminalhandle_no_mosh(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -8751,6 +8844,19 @@ open func session() -> SshSession  {
     return try!  FfiConverterTypeSshSession_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_termoak_ffi_fn_method_terminalhandle_session(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Seconds without news of the host, once there are too many for a Mosh
+     * terminal ("No answer for 12 s"). `None`: all is well, or not Mosh.
+     */
+open func silentSecs() -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_termoak_ffi_fn_method_terminalhandle_silent_secs(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
@@ -10558,7 +10664,7 @@ public protocol TermoakCoreProtocol: AnyObject, Sendable {
     
     /**
      * Shares a local terminal through the server with the given title. Then
-     * invite with `invite_user` or `invite_link`. SSH and Telnet terminals.
+     * invite with `invite_user` or `invite_link`. SSH, Mosh and Telnet terminals.
      */
     func shareTerminal(terminal: TerminalHandle, title: String) async throws  -> SharedTerminal
     
@@ -10875,6 +10981,9 @@ public protocol TermoakCoreProtocol: AnyObject, Sendable {
      * Telnet hosts automatically"), the host's username and password answer
      * its first `login:` and `Password:` prompts, each once, during the
      * first 30 seconds. Jump hosts on a Telnet host give `Invalid`.
+     *
+     * Hosts set to use Mosh open a Mosh terminal (`TerminalHandle.isMosh`)
+     * or, when it is not possible, an SSH one (`TerminalHandle.noMosh`).
      *
      * `record`: record the terminal (asciicast, in the app's data folder;
      * `TerminalHandle::recording_path`), also when the host does not ask
@@ -13743,7 +13852,7 @@ open func joinLink(token: String, listener: ServerTerminalListener)async throws 
     
     /**
      * Shares a local terminal through the server with the given title. Then
-     * invite with `invite_user` or `invite_link`. SSH and Telnet terminals.
+     * invite with `invite_user` or `invite_link`. SSH, Mosh and Telnet terminals.
      */
 open func shareTerminal(terminal: TerminalHandle, title: String)async throws  -> SharedTerminal  {
     return
@@ -14704,6 +14813,9 @@ open func connect(hostId: String, auth: AuthHandler, accountId: String? = nil, k
      * Telnet hosts automatically"), the host's username and password answer
      * its first `login:` and `Password:` prompts, each once, during the
      * first 30 seconds. Jump hosts on a Telnet host give `Invalid`.
+     *
+     * Hosts set to use Mosh open a Mosh terminal (`TerminalHandle.isMosh`)
+     * or, when it is not possible, an SSH one (`TerminalHandle.noMosh`).
      *
      * `record`: record the terminal (asciicast, in the app's data folder;
      * `TerminalHandle::recording_path`), also when the host does not ask
@@ -23118,6 +23230,16 @@ public struct HostSettings: Equatable, Hashable {
      * any other value you do not know, like `network_id`.
      */
     public var auth: String?
+    /**
+     * Open this device's terminals over Mosh (0.8), or over SSH when it is
+     * not possible (`TerminalHandle.noMosh`). `nil`: inherit (off).
+     */
+    public var mosh: Bool?
+    /**
+     * UDP port of the host for Mosh, or range (`60000:60010`; see
+     * `moshPorts`). `nil`: inherit, or Mosh's own (60001–60999).
+     */
+    public var moshPorts: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -23164,7 +23286,15 @@ public struct HostSettings: Equatable, Hashable {
          * password/key) or `"team_certificate"` (a short-lived certificate from
          * the vault's team CA, obtained by the engine when connecting). Keep
          * any other value you do not know, like `network_id`.
-         */auth: String? = nil) {
+         */auth: String? = nil, 
+        /**
+         * Open this device's terminals over Mosh (0.8), or over SSH when it is
+         * not possible (`TerminalHandle.noMosh`). `nil`: inherit (off).
+         */mosh: Bool? = nil, 
+        /**
+         * UDP port of the host for Mosh, or range (`60000:60010`; see
+         * `moshPorts`). `nil`: inherit, or Mosh's own (60001–60999).
+         */moshPorts: String? = nil) {
         self.port = port
         self.username = username
         self.identityId = identityId
@@ -23180,6 +23310,8 @@ public struct HostSettings: Equatable, Hashable {
         self.proxy = proxy
         self.networkId = networkId
         self.auth = auth
+        self.mosh = mosh
+        self.moshPorts = moshPorts
     }
 
     
@@ -23212,7 +23344,9 @@ public struct FfiConverterTypeHostSettings: FfiConverterRustBuffer {
                 recordSessions: FfiConverterOptionBool.read(from: &buf), 
                 proxy: FfiConverterOptionTypeHostProxy.read(from: &buf), 
                 networkId: FfiConverterOptionString.read(from: &buf), 
-                auth: FfiConverterOptionString.read(from: &buf)
+                auth: FfiConverterOptionString.read(from: &buf), 
+                mosh: FfiConverterOptionBool.read(from: &buf), 
+                moshPorts: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -23232,6 +23366,8 @@ public struct FfiConverterTypeHostSettings: FfiConverterRustBuffer {
         FfiConverterOptionTypeHostProxy.write(value.proxy, into: &buf)
         FfiConverterOptionString.write(value.networkId, into: &buf)
         FfiConverterOptionString.write(value.auth, into: &buf)
+        FfiConverterOptionBool.write(value.mosh, into: &buf)
+        FfiConverterOptionString.write(value.moshPorts, into: &buf)
     }
 }
 
@@ -24486,6 +24622,77 @@ public func FfiConverterTypeLinkInvite_lift(_ buf: RustBuffer) throws -> LinkInv
 #endif
 public func FfiConverterTypeLinkInvite_lower(_ value: LinkInvite) -> RustBuffer {
     return FfiConverterTypeLinkInvite.lower(value)
+}
+
+
+/**
+ * Why the terminal of a host set to use Mosh was opened over SSH.
+ */
+public struct MoshProblem: Equatable, Hashable {
+    /**
+     * `not_installed` (the host has no `mosh-server`), `route` (it is
+     * reached through jump hosts, a proxy or a private network), `no_udp`
+     * (a firewall drops its UDP `port`) or `failed` (`detail`: what it said).
+     */
+    public var code: String
+    public var port: UInt32?
+    public var detail: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `not_installed` (the host has no `mosh-server`), `route` (it is
+         * reached through jump hosts, a proxy or a private network), `no_udp`
+         * (a firewall drops its UDP `port`) or `failed` (`detail`: what it said).
+         */code: String, port: UInt32?, detail: String?) {
+        self.code = code
+        self.port = port
+        self.detail = detail
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MoshProblem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMoshProblem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MoshProblem {
+        return
+            try MoshProblem(
+                code: FfiConverterString.read(from: &buf), 
+                port: FfiConverterOptionUInt32.read(from: &buf), 
+                detail: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MoshProblem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterOptionUInt32.write(value.port, into: &buf)
+        FfiConverterOptionString.write(value.detail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoshProblem_lift(_ buf: RustBuffer) throws -> MoshProblem {
+    return try FfiConverterTypeMoshProblem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoshProblem_lower(_ value: MoshProblem) -> RustBuffer {
+    return FfiConverterTypeMoshProblem.lower(value)
 }
 
 
@@ -39582,6 +39789,30 @@ fileprivate struct FfiConverterOptionTypeLastCommandInfo: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMoshProblem: FfiConverterRustBuffer {
+    typealias SwiftType = MoshProblem?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMoshProblem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMoshProblem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNetworkSecrets: FfiConverterRustBuffer {
     typealias SwiftType = NetworkSecrets?
 
@@ -42521,6 +42752,18 @@ public func initLogging(level: LogLevel, listener: LogListener) -> Bool  {
 })
 }
 /**
+ * The UDP port or range for `HostSettings.moshPorts` as it is saved
+ * (`60001`, `60000:60010`), from what someone types. `nil`: it is neither.
+ */
+public func moshPorts(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_termoak_ffi_fn_func_mosh_ports(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * An email of one of your accounts as shown (masked when emails are
  * hidden), e.g. while signing in, before there is an account id.
  */
@@ -43182,6 +43425,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_func_init_logging() != 8284) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_termoak_ffi_checksum_func_mosh_ports() != 28527) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_func_account_display_email() != 25844) {
@@ -44114,7 +44360,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_sshsession_detect_os_info() != 52466) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_termoak_ffi_checksum_method_sshsession_disconnect() != 29129) {
+    if (uniffi_termoak_ffi_checksum_method_sshsession_disconnect() != 38111) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_sshsession_exec() != 49554) {
@@ -44123,7 +44369,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_sshsession_host_id() != 12664) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_termoak_ffi_checksum_method_sshsession_is_closed() != 14205) {
+    if (uniffi_termoak_ffi_checksum_method_sshsession_is_closed() != 10151) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_sshsession_is_telnet() != 55522) {
@@ -44168,6 +44414,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_sshsession_sftp_write() != 12024) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_termoak_ffi_checksum_method_sshsession_ssh_closed() != 30006) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_termoak_ffi_checksum_method_sshsession_start_auto_forwards() != 31826) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -44180,10 +44429,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_terminalhandle_close_terminal() != 33997) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_termoak_ffi_checksum_method_terminalhandle_is_mosh() != 52578) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_termoak_ffi_checksum_method_terminalhandle_is_telnet() != 8248) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_termoak_ffi_checksum_method_terminalhandle_latency_ms() != 10588) {
+    if (uniffi_termoak_ffi_checksum_method_terminalhandle_latency_ms() != 28399) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_termoak_ffi_checksum_method_terminalhandle_network_changed() != 53370) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_termoak_ffi_checksum_method_terminalhandle_no_mosh() != 19900) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_terminalhandle_protocol() != 11568) {
@@ -44196,6 +44454,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_terminalhandle_session() != 26226) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_termoak_ffi_checksum_method_terminalhandle_silent_secs() != 47650) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_terminalhandle_snapshot() != 22927) {
@@ -44636,7 +44897,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_termoakcore_join_link() != 12633) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_termoak_ffi_checksum_method_termoakcore_share_terminal() != 8801) {
+    if (uniffi_termoak_ffi_checksum_method_termoakcore_share_terminal() != 51826) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_termoakcore_subscribe_events() != 13941) {
@@ -44783,7 +45044,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_termoakcore_connect() != 336) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_termoak_ffi_checksum_method_termoakcore_connect_terminal() != 25364) {
+    if (uniffi_termoak_ffi_checksum_method_termoakcore_connect_terminal() != 19039) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_termoakcore_access_policies() != 60744) {

@@ -446,7 +446,7 @@ fn urlencode(s: &str) -> String {
 pub fn upload_when_closed(
     account: Arc<Account>,
     host_id: Id,
-    term: Arc<termoak_ssh::TerminalSession>,
+    term: termoak_ssh::Terminal,
     title: String,
 ) {
     let Some(path) = term.recording_path() else {

@@ -28,8 +28,8 @@ use termoak_core::{Id, resolve::ResolvedHost};
 use termoak_ssh::prompt::AuthPrompter;
 use termoak_ssh::recording::Recorder;
 use termoak_ssh::{
-    ConnectOptions, Connection, HostKeyPolicy, PtyOptions, StoreVerifier, TelnetOptions,
-    TelnetSession, TerminalSession,
+    ConnectOptions, Connection, HostKeyPolicy, MoshOptions, MoshSession, MoshUnavailable,
+    PtyOptions, StoreVerifier, TelnetOptions, TelnetSession, Terminal, TerminalSession,
 };
 use tokio::sync::broadcast;
 
@@ -67,6 +67,17 @@ struct State {
     /// Signs with FIDO2 security keys (local connections and server
     /// forwarding through the events sockets).
     security_key: crate::events::SignerSlot,
+}
+
+/// What a local terminal keeps to show again.
+const SCROLLBACK: usize = 4 * 1024 * 1024;
+
+/// A terminal opened by [`Workspace::open_terminal_item`].
+#[derive(Debug, Clone)]
+pub struct OpenedTerminal {
+    pub terminal: Terminal,
+    /// The host asks for Mosh, but this is an SSH terminal: why.
+    pub no_mosh: Option<MoshUnavailable>,
 }
 
 /// The device's workspace. Cheap to clone.
@@ -918,13 +929,15 @@ impl Workspace {
         cols: u16,
         rows: u16,
         record: bool,
-    ) -> Result<Arc<TerminalSession>> {
+    ) -> Result<OpenedTerminal> {
         let item = self.locate(host_id).await?;
         self.open_terminal_item(item, conn, cols, rows, record)
             .await
     }
 
-    /// Opens a local terminal over a connection to the host `item`.
+    /// Opens a local terminal over a connection to the host `item`: with
+    /// Mosh when the host asks for it and it is possible, else with SSH
+    /// ([`OpenedTerminal::no_mosh`] says why).
     pub async fn open_terminal_item(
         &self,
         item: ItemRef,
@@ -932,7 +945,7 @@ impl Workspace {
         cols: u16,
         rows: u16,
         record: bool,
-    ) -> Result<Arc<TerminalSession>> {
+    ) -> Result<OpenedTerminal> {
         let resolved = self.resolve_public(item).await?;
         // Mandatory recording (team or access policy, 0.7 phase 4b): record
         // and upload it to the server when the terminal closes.
@@ -949,6 +962,24 @@ impl Workspace {
         let recorder = self
             .recorder_for(&resolved, record || upload.is_some(), cols, rows)
             .await;
+        let mut no_mosh = None;
+        let mut mosh = None;
+        if resolved.settings.mosh == Some(true) {
+            let opts = MoshOptions {
+                cols,
+                rows,
+                ports: resolved.settings.mosh_ports.clone(),
+                startup_script: resolved.startup_script.clone(),
+                env: resolved.settings.env.clone(),
+            };
+            match termoak_ssh::mosh::connect(conn.clone(), &opts).await {
+                Ok(link) => mosh = Some(link),
+                Err(why) => {
+                    tracing::info!(host = %resolved.host.label, %why, "no Mosh, opening SSH");
+                    no_mosh = Some(why);
+                }
+            }
+        }
         let pty = PtyOptions {
             term: resolved
                 .settings
@@ -961,16 +992,21 @@ impl Workspace {
             startup_script: resolved.startup_script.clone(),
             agent_forwarding: resolved.settings.agent_forwarding.unwrap_or(false),
         };
-        let term = TerminalSession::open(conn, pty, 4 * 1024 * 1024, recorder).await?;
+        let terminal: Terminal = match mosh {
+            Some(link) => MoshSession::start(link, SCROLLBACK, recorder).into(),
+            None => TerminalSession::open(conn, pty, SCROLLBACK, recorder)
+                .await?
+                .into(),
+        };
         if let Some(acc) = upload {
             crate::team_security::upload_when_closed(
                 acc,
                 item.id,
-                term.clone(),
+                terminal.clone(),
                 resolved.host.label.clone(),
             );
         }
-        Ok(term)
+        Ok(OpenedTerminal { terminal, no_mosh })
     }
 
     /// The recording of a new terminal, if asked for or set on the host.
@@ -1043,7 +1079,7 @@ impl Workspace {
             dialer: self.network_dialer(item.scope, &resolved).await?,
             ..Default::default()
         };
-        let session = TelnetSession::open(&resolved, opts, 4 * 1024 * 1024, recorder).await;
+        let session = TelnetSession::open(&resolved, opts, SCROLLBACK, recorder).await;
         resolved.zeroize_secrets();
         Ok(session?)
     }

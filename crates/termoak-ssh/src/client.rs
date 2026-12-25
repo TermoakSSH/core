@@ -1,6 +1,7 @@
 //! SSH connection: TCP or through jump hosts, host verification and authentication.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -256,6 +257,8 @@ pub struct Connection {
     forwards: Arc<RemoteForwards>,
     /// Jump connections that must stay alive.
     _jumps: Vec<Arc<Connection>>,
+    /// Address of the host when it is reached directly.
+    peer: Option<SocketAddr>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -291,13 +294,15 @@ impl Connection {
         for (i, hop) in hops.into_iter().enumerate() {
             let mut conn = match jumps.last() {
                 None => {
-                    let stream = crate::net::open_first_hop(
+                    let (stream, peer) = crate::net::open_first_hop(
                         target,
                         opts.dialer.as_ref(),
                         opts.connect_timeout,
                     )
                     .await?;
-                    connect_stream(hop, opts, stream).await?
+                    let mut conn = connect_stream(hop, opts, stream).await?;
+                    conn.peer = peer;
+                    conn
                 }
                 Some(prev) => {
                     let stream = prev
@@ -322,6 +327,12 @@ impl Connection {
 
     pub fn info(&self) -> &ConnectionInfo {
         &self.info
+    }
+
+    /// Address of the host when nothing is in between: `None` through jump
+    /// hosts, a proxy or a private network.
+    pub fn direct_peer(&self) -> Option<SocketAddr> {
+        self.peer
     }
 
     pub fn is_closed(&self) -> bool {
@@ -511,6 +522,7 @@ where
         },
         forwards,
         _jumps: Vec::new(),
+        peer: None,
     })
 }
 

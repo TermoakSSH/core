@@ -958,6 +958,8 @@ async fn old_cores_editing_a_host_keep_its_network() {
         .unwrap();
     let mut h = host("db");
     h.settings.network_id = Some(net.data.id);
+    h.settings.mosh = Some(true);
+    h.settings.mosh_ports = Some("60001".into());
     let h = store
         .save_in(&a, ana, h, SecretUpdate::Keep, None)
         .await
@@ -989,10 +991,10 @@ async fn old_cores_editing_a_host_keep_its_network() {
     };
     // A core before 0.7 drops the unknown key when it edits the host.
     let mut old = data.clone();
-    old["settings"]
-        .as_object_mut()
-        .unwrap()
-        .remove("network_id");
+    let settings = old["settings"].as_object_mut().unwrap();
+    for unknown in ["network_id", "mosh", "mosh_ports"] {
+        assert!(settings.remove(unknown).is_some(), "{unknown}");
+    }
     old["label"] = json!("db (renamed by an old app)");
     store
         .apply_remote_v2(&a, vec![push(old, now_plus())])
@@ -1001,6 +1003,8 @@ async fn old_cores_editing_a_host_keep_its_network() {
     let got = store.get_in::<Host>(&a, h.data.id).await.unwrap();
     assert_eq!(got.data.label, "db (renamed by an old app)");
     assert_eq!(got.data.settings.network_id, Some(net.data.id));
+    assert_eq!(got.data.settings.mosh, Some(true));
+    assert_eq!(got.data.settings.mosh_ports.as_deref(), Some("60001"));
     // Without settings at all, too.
     let mut bare = data.clone();
     bare.as_object_mut().unwrap().remove("settings");

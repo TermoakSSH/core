@@ -283,8 +283,9 @@ pub fn references(kind: EntityKind, data: &Value) -> Vec<(&'static str, Id)> {
 /// (they do not know them), as (object path or `""` for the top level,
 /// key): `settings.network_id` of hosts and groups (cores before 0.7),
 /// `tailscale.ephemeral` of networks (before 0.7.0-next.3) and
-/// `security_key` of keys (before 0.7.0-next.4). Newer cores always write
-/// them (`null` when empty).
+/// `security_key` of keys (before 0.7.0-next.4), and `settings.mosh` and
+/// `settings.mosh_ports` (before 0.8). Newer cores always write them (`null`
+/// when empty).
 const OMITTABLE: &[(EntityKind, &str, &str)] = &[
     (EntityKind::Host, "settings", "network_id"),
     (EntityKind::Group, "settings", "network_id"),
@@ -292,6 +293,10 @@ const OMITTABLE: &[(EntityKind, &str, &str)] = &[
     (EntityKind::Key, "", "security_key"),
     (EntityKind::Host, "settings", "auth"),
     (EntityKind::Group, "settings", "auth"),
+    (EntityKind::Host, "settings", "mosh"),
+    (EntityKind::Group, "settings", "mosh"),
+    (EntityKind::Host, "settings", "mosh_ports"),
+    (EntityKind::Group, "settings", "mosh_ports"),
 ];
 
 /// Compatibility with apps on older cores: when `incoming` (a pushed or

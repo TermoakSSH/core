@@ -16,7 +16,8 @@ use termoak_core::Id;
 use termoak_core::model::{self as cm, SecretUpdate};
 use termoak_ssh::forward::{ForwardHandle, ForwardSpec};
 use termoak_ssh::{
-    Connection, ExecOptions, FileEntry, FileKind, Sftp, TelnetSession, TermStatus, Terminal,
+    Connection, ExecOptions, FileEntry, FileKind, MoshSession, MoshUnavailable, Sftp,
+    TelnetSession, TermStatus, Terminal,
 };
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
@@ -197,6 +198,9 @@ pub struct SshSession {
 /// What an [`SshSession`] is over.
 enum Link {
     Ssh(InRuntime<Arc<Connection>>),
+    /// A Mosh terminal and the SSH connection it was started with, which may
+    /// end before the terminal does.
+    Mosh(InRuntime<Arc<Connection>>, InRuntime<Arc<MoshSession>>),
     /// The Telnet terminal itself (Telnet has no connection apart from it).
     Telnet(InRuntime<Arc<TelnetSession>>),
 }
@@ -221,7 +225,7 @@ impl SshSession {
     /// The SSH connection; `NotSupportedForTelnet` (naming `what`) on Telnet.
     fn ssh(&self, what: &str) -> Result<Arc<Connection>> {
         match &self.link {
-            Link::Ssh(c) => Ok(Arc::clone(c)),
+            Link::Ssh(c) | Link::Mosh(c, _) => Ok(Arc::clone(c)),
             Link::Telnet(_) => Err(telnet_refused(what)),
         }
     }
@@ -275,7 +279,7 @@ impl SshSession {
     /// jumps; `via` has the proxy, if any).
     pub fn details(&self) -> ConnectionDetails {
         match &self.link {
-            Link::Ssh(conn) => {
+            Link::Ssh(conn) | Link::Mosh(conn, _) => {
                 let i = conn.info();
                 ConnectionDetails {
                     label: i.label.clone(),
@@ -309,7 +313,7 @@ impl SshSession {
     /// `ssh` or `telnet`.
     pub fn protocol(&self) -> String {
         match &self.link {
-            Link::Ssh(_) => "ssh".into(),
+            Link::Ssh(_) | Link::Mosh(..) => "ssh".into(),
             Link::Telnet(_) => "telnet".into(),
         }
     }
@@ -320,10 +324,22 @@ impl SshSession {
         matches!(self.link, Link::Telnet(_))
     }
 
+    /// For the session of a Mosh terminal: whether the terminal ended.
     pub fn is_closed(&self) -> bool {
         match &self.link {
             Link::Ssh(c) => c.is_closed(),
+            Link::Mosh(_, t) => t.is_closed(),
             Link::Telnet(t) => t.is_closed(),
+        }
+    }
+
+    /// The SSH connection (files, tunnels, commands) is closed. The terminal
+    /// of a Mosh session may go on without it: after a change of network,
+    /// connect again to open files.
+    pub fn ssh_closed(&self) -> bool {
+        match &self.link {
+            Link::Ssh(c) | Link::Mosh(c, _) => c.is_closed(),
+            Link::Telnet(_) => true,
         }
     }
 
@@ -342,14 +358,7 @@ impl SshSession {
         record: bool,
     ) -> Result<Arc<TerminalHandle>> {
         let conn = self.ssh("Another terminal on the same connection")?;
-        run(async move {
-            let term = self
-                .ws
-                .open_terminal_item(self.item(), conn, dim(cols), dim(rows), record)
-                .await?;
-            Ok(TerminalHandle::start(Terminal::Ssh(term), self, listener))
-        })
-        .await
+        run(async move { open_over(self, conn, cols, rows, listener, record).await }).await
     }
 
     /// Runs a non-interactive command and waits for it to finish.
@@ -639,9 +648,18 @@ impl SshSession {
     }
 
     /// Closes the connection (and with it its terminals, SFTP and tunnels).
-    /// Telnet: closes the terminal.
+    /// Telnet and Mosh: closes the terminal too.
     pub async fn disconnect(&self) -> Result<()> {
         match &self.link {
+            Link::Mosh(c, t) => {
+                let (conn, term) = (Arc::clone(c), Arc::clone(t));
+                run(async move {
+                    term.close().await;
+                    conn.disconnect().await;
+                    Ok(())
+                })
+                .await
+            }
             Link::Ssh(c) => {
                 let conn = Arc::clone(c);
                 run(async move {
@@ -685,13 +703,74 @@ async fn start(
 // Terminal
 // ---------------------------------------------------------------------------
 
-/// Open local terminal, over SSH or Telnet. It is closed with
+/// Why the terminal of a host set to use Mosh was opened over SSH.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MoshProblem {
+    /// `not_installed` (the host has no `mosh-server`), `route` (it is
+    /// reached through jump hosts, a proxy or a private network), `no_udp`
+    /// (a firewall drops its UDP `port`) or `failed` (`detail`: what it said).
+    pub code: String,
+    pub port: Option<u32>,
+    pub detail: Option<String>,
+}
+
+impl From<MoshUnavailable> for MoshProblem {
+    fn from(m: MoshUnavailable) -> Self {
+        Self {
+            code: m.code().into(),
+            port: match &m {
+                MoshUnavailable::NoUdp { port } => Some((*port).into()),
+                _ => None,
+            },
+            detail: match m {
+                MoshUnavailable::Failed(why) => Some(why),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// Opens a terminal of the host of `session` over its connection: Mosh if
+/// the host asks for it and it is possible, else SSH.
+async fn open_over(
+    session: Arc<SshSession>,
+    conn: Arc<Connection>,
+    cols: u32,
+    rows: u32,
+    listener: Arc<dyn TerminalListener>,
+    record: bool,
+) -> Result<Arc<TerminalHandle>> {
+    let opened = session
+        .ws
+        .open_terminal_item(session.item(), conn.clone(), dim(cols), dim(rows), record)
+        .await?;
+    // The session of a Mosh terminal lives as long as the terminal.
+    let session = match &opened.terminal {
+        Terminal::Mosh(t) => Arc::new(SshSession {
+            host_id: session.host_id,
+            scope: session.scope,
+            ws: session.ws.clone(),
+            link: Link::Mosh(InRuntime::new(conn), InRuntime::new(t.clone())),
+            sftp: tokio::sync::Mutex::new(None),
+        }),
+        _ => session,
+    };
+    Ok(TerminalHandle::start(
+        opened.terminal,
+        session,
+        listener,
+        opened.no_mosh,
+    ))
+}
+
+/// Open local terminal, over SSH, Mosh or Telnet. It is closed with
 /// [`TerminalHandle::close_terminal`] or when dropped. The
 /// `TerminalListener` is retained until the terminal closes.
 #[derive(uniffi::Object)]
 pub struct TerminalHandle {
     term: InRuntime<Terminal>,
     session: Arc<SshSession>,
+    no_mosh: Option<MoshUnavailable>,
 }
 
 impl Drop for TerminalHandle {
@@ -706,6 +785,7 @@ impl TerminalHandle {
         term: Terminal,
         session: Arc<SshSession>,
         listener: Arc<dyn TerminalListener>,
+        no_mosh: Option<MoshUnavailable>,
     ) -> Arc<Self> {
         let pump_term = term.clone();
         spawn_callback_thread("termoak-terminal", move |rt| {
@@ -714,6 +794,7 @@ impl TerminalHandle {
         Arc::new(Self {
             term: InRuntime::new(term),
             session,
+            no_mosh,
         })
     }
 
@@ -858,8 +939,37 @@ impl TerminalHandle {
         self.term.is_telnet()
     }
 
+    /// Mosh terminal: it goes on through changes of network and when the
+    /// device sleeps, so do not close it or connect again when that happens.
+    /// Its SSH connection does not (`SshSession.sshClosed`).
+    pub fn is_mosh(&self) -> bool {
+        self.term.is_mosh()
+    }
+
+    /// The host asks for Mosh, but this is an SSH terminal: why.
+    pub fn no_mosh(&self) -> Option<MoshProblem> {
+        self.no_mosh.clone().map(Into::into)
+    }
+
+    /// Seconds without news of the host, once there are too many for a Mosh
+    /// terminal ("No answer for 12 s"). `None`: all is well, or not Mosh.
+    pub fn silent_secs(&self) -> Option<u32> {
+        self.term
+            .silent_for()
+            .map(|d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
+    }
+
+    /// Tell it when the device changes network or the app comes back to the
+    /// foreground: a Mosh terminal answers at once instead of in some
+    /// seconds. The others ignore it.
+    pub fn network_changed(&self) {
+        let term = self.terminal();
+        runtime().spawn(async move { term.network_changed().await });
+    }
+
     /// Round trip to the host in milliseconds: an SSH keep-alive on the
-    /// connection, or a Telnet `TIMING-MARK` sent behind what is typed.
+    /// connection, a Telnet `TIMING-MARK` sent behind what is typed, or the
+    /// one Mosh measures all the time (an error while the host is silent).
     /// Measured apart: the output keeps flowing meanwhile. Errors: `Closed`,
     /// `Connection` (timed out) or, on a Telnet host that does not answer
     /// timing marks (a raw TCP service), `Invalid`.
@@ -985,6 +1095,9 @@ impl TermoakCore {
     /// its first `login:` and `Password:` prompts, each once, during the
     /// first 30 seconds. Jump hosts on a Telnet host give `Invalid`.
     ///
+    /// Hosts set to use Mosh open a Mosh terminal (`TerminalHandle.isMosh`)
+    /// or, when it is not possible, an SSH one (`TerminalHandle.noMosh`).
+    ///
     /// `record`: record the terminal (asciicast, in the app's data folder;
     /// `TerminalHandle::recording_path`), also when the host does not ask
     /// for it. `key_changed`: see [`connect`](Self::connect).
@@ -1025,19 +1138,12 @@ impl TermoakCore {
                     Terminal::Telnet(term),
                     session,
                     listener,
+                    None,
                 ));
             }
             let session = connect(ws, item, auth, key_changed).await?;
             let conn = session.ssh("SSH")?;
-            let term = session
-                .ws
-                .open_terminal_item(session.item(), conn, dim(cols), dim(rows), record)
-                .await?;
-            Ok(TerminalHandle::start(
-                Terminal::Ssh(term),
-                session,
-                listener,
-            ))
+            open_over(session, conn, cols, rows, listener, record).await
         })
         .await
     }

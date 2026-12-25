@@ -12,6 +12,7 @@
 //! A host with a network never falls back to a direct connection: without
 //! a dialer the connection fails with `network_unavailable`.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -86,12 +87,13 @@ pub fn dial_failed(message: impl Into<String>) -> SshError {
 }
 
 /// Opens the first connection of a chain to `target`: through its network
-/// (with `dialer`), its proxy, or a plain TCP connection.
+/// (with `dialer`), its proxy, or a plain TCP connection. The address is
+/// the one it reached with the last: what is there answers by itself.
 pub(crate) async fn open_first_hop(
     target: &ResolvedHost,
     dialer: Option<&Dialer>,
     timeout: Duration,
-) -> Result<BoxedStream> {
+) -> Result<(BoxedStream, Option<SocketAddr>)> {
     let hop = target.first_hop();
     if let Some(network_id) = target.first_hop_network_id() {
         let Some(dialer) = dialer else {
@@ -110,16 +112,24 @@ pub(crate) async fn open_first_hop(
             timeout,
         };
         let target_name = format!("{}:{}", hop.host.address, hop.port);
-        return tokio::time::timeout(timeout + Duration::from_secs(5), dialer.0.dial(req))
+        let stream = tokio::time::timeout(timeout + Duration::from_secs(5), dialer.0.dial(req))
             .await
             .map_err(|_| {
                 SshError::Timeout(format!("connecting to {target_name} through the network"))
-            })?;
+            })??;
+        return Ok((stream, None));
     }
     let proxy = hop.proxy.as_ref().or(target.proxy.as_ref());
     Ok(match proxy {
-        Some(p) => Box::new(crate::proxy::connect(p, &hop.host.address, hop.port, timeout).await?),
-        None => Box::new(crate::client::tcp_connect(&hop.host.address, hop.port, timeout).await?),
+        Some(p) => (
+            Box::new(crate::proxy::connect(p, &hop.host.address, hop.port, timeout).await?),
+            None,
+        ),
+        None => {
+            let tcp = crate::client::tcp_connect(&hop.host.address, hop.port, timeout).await?;
+            let peer = tcp.peer_addr().ok();
+            (Box::new(tcp), peer)
+        }
     })
 }
 
@@ -225,9 +235,11 @@ pub(crate) mod tests {
             matches!(err, SshError::Network { code, .. } if code == codes::NETWORK_UNAVAILABLE),
             "{err}"
         );
-        let mut s = open_first_hop(&t, Some(&dialer), Duration::from_secs(5))
+        let (mut s, peer) = open_first_hop(&t, Some(&dialer), Duration::from_secs(5))
             .await
             .unwrap();
+        // What answers is the network, not an address of its own.
+        assert!(peer.is_none());
         s.write_all(b"ping").await.unwrap();
         let mut buf = [0u8; 4];
         s.read_exact(&mut buf).await.unwrap();
@@ -244,9 +256,10 @@ pub(crate) mod tests {
 
         // No network: direct, the dialer is not used.
         let direct = host("web", port, None);
-        open_first_hop(&direct, Some(&dialer), Duration::from_secs(5))
+        let (_, peer) = open_first_hop(&direct, Some(&dialer), Duration::from_secs(5))
             .await
             .unwrap();
+        assert_eq!(peer, Some(([127, 0, 0, 1], port).into()));
         assert_eq!(rec.calls.lock().len(), 2);
     }
 }
