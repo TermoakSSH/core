@@ -476,7 +476,8 @@ pub struct AiTaskRequest {
     /// Server terminal it was started from (context).
     #[uniffi(default)]
     pub session_id: Option<String>,
-    /// Reasoning effort (`low`, `medium`, `high`), if the provider supports it.
+    /// Reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`), if the
+    /// provider supports it.
     #[uniffi(default)]
     pub effort: Option<String>,
     /// The model first writes a numbered plan (without tools) that you
@@ -494,6 +495,33 @@ pub struct AiTaskRequest {
     /// parent; see `AiTask::hosts`) instead of one that goes through them.
     #[uniffi(default)]
     pub fan_out: bool,
+    /// Profile it works with (an id of `AiProviders::profiles`; servers from
+    /// 0.8).
+    #[uniffi(default)]
+    pub profile: Option<String>,
+}
+
+/// Another AI for a message or a retry of a conversation (servers from 0.8:
+/// `features.ai_v2` of `/api/v1/info`). A field left out keeps what the
+/// conversation uses and an empty one goes back to the default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct AiChoice {
+    /// `provider` or `provider::model`.
+    #[uniffi(default)]
+    pub provider: Option<String>,
+    #[uniffi(default)]
+    pub effort: Option<String>,
+}
+
+impl AiChoice {
+    fn add_to(self, mut body: Value) -> Value {
+        for (key, value) in [("provider", self.provider), ("effort", self.effort)] {
+            if let Some(v) = value {
+                body[key] = json!(v.trim());
+            }
+        }
+        body
+    }
 }
 
 /// AI action pending approval (or already decided).
@@ -587,6 +615,9 @@ pub struct AiTask {
     pub group_id: Option<String>,
     #[uniffi(default)]
     pub tag: Option<String>,
+    /// Reasoning effort it was given (`None`: the provider's default).
+    #[uniffi(default)]
+    pub effort: Option<String>,
 }
 
 impl AiTask {
@@ -623,6 +654,10 @@ impl AiTask {
             plan_first: v["plan_first"].as_bool().unwrap_or(false),
             group_id: v["group_id"].as_str().map(str::to_string),
             tag: v["tag"].as_str().map(str::to_string),
+            effort: v["effort"]
+                .as_str()
+                .filter(|e| !e.is_empty())
+                .map(str::to_string),
         }
     }
 }
@@ -825,6 +860,23 @@ impl TermoakCore {
     {
         let api = self.api().await?;
         run(async move { f(api).await }).await
+    }
+
+    /// `POST /ai/tasks/{id}/{action}`, for what answers with the task.
+    async fn post_ai_task(
+        &self,
+        task_id: String,
+        action: &'static str,
+        body: Value,
+    ) -> Result<AiTask> {
+        let id = parse_id(&task_id)?;
+        self.with_api(move |api| async move {
+            let v: Value = api
+                .post(&format!("/api/v1/ai/tasks/{id}/{action}"), &body)
+                .await?;
+            Ok(AiTask::from_json(&v))
+        })
+        .await
     }
 
     /// Client of the account of a host: `account_id`, the bound account,
@@ -1250,6 +1302,9 @@ impl TermoakCore {
         {
             body["tag"] = json!(t);
         }
+        if let Some(p) = request.profile.filter(|p| !p.trim().is_empty()) {
+            body["profile"] = json!(p.trim());
+        }
         self.with_api(move |api| async move {
             let v: Value = api.post("/api/v1/ai/tasks", &body).await?;
             Ok(AiTask::from_json(&v))
@@ -1282,17 +1337,26 @@ impl TermoakCore {
 
     /// Continues a task's conversation.
     pub async fn send_ai_message(&self, task_id: String, text: String) -> Result<AiTask> {
-        let id = parse_id(&task_id)?;
-        self.with_api(move |api| async move {
-            let v: Value = api
-                .post(
-                    &format!("/api/v1/ai/tasks/{id}/messages"),
-                    &json!({"text": text}),
-                )
-                .await?;
-            Ok(AiTask::from_json(&v))
-        })
-        .await
+        self.send_ai_message_with(task_id, text, AiChoice::default())
+            .await
+    }
+
+    /// Continues a task's conversation with another AI, from this message on.
+    pub async fn send_ai_message_with(
+        &self,
+        task_id: String,
+        text: String,
+        choice: AiChoice,
+    ) -> Result<AiTask> {
+        self.post_ai_task(task_id, "messages", choice.add_to(json!({"text": text})))
+            .await
+    }
+
+    /// Throws away the last answer of a task that is not running and asks
+    /// for it again, with another AI if one is chosen (servers from 0.8).
+    pub async fn retry_ai_task(&self, task_id: String, choice: AiChoice) -> Result<AiTask> {
+        self.post_ai_task(task_id, "retry", choice.add_to(json!({})))
+            .await
     }
 
     pub async fn cancel_ai_task(&self, task_id: String) -> Result<()> {

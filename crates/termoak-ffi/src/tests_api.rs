@@ -240,8 +240,16 @@ fn typed_ai_calls() {
                          "available": false, "hidden": false, "default_model": "claude-opus-5",
                          "models": ["claude-opus-5"], "subscription": false,
                          "reason": "add your key", "reason_code": "own_key_required",
-                         "accepts_own_key": true, "uses_own_key": false}]}),
+                         "accepts_own_key": true, "uses_own_key": false}],
+                       "profiles": [{"id": "web_logs", "label": "Web logs", "description": "d",
+                         "default_mode": "read_only", "system_hint": "h",
+                         "starter_prompt": "Check the logs"}]}),
             ),
+            ("POST", p) if p.ends_with("/messages") || p.ends_with("/retry") => {
+                let mut task = task_json();
+                task["effort"] = json!("high");
+                Resp::Json(200, task)
+            }
             ("POST", "/api/v1/ai/suggest") => Resp::Json(
                 200,
                 json!({"command": "df -h", "explanation": "disk", "risk": "read",
@@ -268,6 +276,7 @@ fn typed_ai_calls() {
         group_id: Some(GROUP.into()),
         tag: Some(" web ".into()),
         fan_out: true,
+        profile: Some(" web_logs ".into()),
     }))
     .unwrap();
     let body = fake.last("POST", "/api/v1/ai/tasks").json();
@@ -275,6 +284,7 @@ fn typed_ai_calls() {
     assert_eq!(body["fan_out"], true);
     assert_eq!(body["group_id"], GROUP);
     assert_eq!(body["tag"], "web");
+    assert_eq!(body["profile"], "web_logs");
     block_on(core.create_ai_task(AiTaskRequest {
         prompt: "p".into(),
         title: None,
@@ -287,11 +297,13 @@ fn typed_ai_calls() {
         group_id: None,
         tag: None,
         fan_out: false,
+        profile: None,
     }))
     .unwrap();
     let body = fake.last("POST", "/api/v1/ai/tasks").json();
     assert!(body.get("plan_first").is_none() && body.get("fan_out").is_none());
     assert!(body.get("group_id").is_none() && body.get("tag").is_none());
+    assert!(body.get("profile").is_none());
 
     // The task: plan, steps, hosts and previews.
     assert!(task.fan_out && task.plan_first);
@@ -319,6 +331,29 @@ fn typed_ai_calls() {
     assert_eq!((f.added, f.removed), (Some(3), Some(1)));
     assert_eq!(f.risk, AiRiskLevel::Medium);
     assert_eq!(task.pending_approvals[2].preview, None);
+
+    // Going on with the same AI, with another one, and asking again.
+    assert_eq!(task.effort, None);
+    let next = block_on(core.send_ai_message(TASK.into(), "go on".into())).unwrap();
+    assert_eq!(next.effort.as_deref(), Some("high"));
+    let path = format!("/api/v1/ai/tasks/{TASK}/messages");
+    assert_eq!(fake.last("POST", &path).json(), json!({"text": "go on"}));
+    let choice = AiChoice {
+        provider: Some("gpt::gpt-5".into()),
+        effort: None,
+    };
+    block_on(core.send_ai_message_with(TASK.into(), "why?".into(), choice)).unwrap();
+    assert_eq!(
+        fake.last("POST", &path).json(),
+        json!({"text": "why?", "provider": "gpt::gpt-5"})
+    );
+    let choice = AiChoice {
+        provider: None,
+        effort: Some(String::new()),
+    };
+    block_on(core.retry_ai_task(TASK.into(), choice)).unwrap();
+    let path = format!("/api/v1/ai/tasks/{TASK}/retry");
+    assert_eq!(fake.last("POST", &path).json(), json!({"effort": ""}));
 
     // Answering with an edit and a reason.
     block_on(core.decide_approval_with(
@@ -376,6 +411,11 @@ fn typed_ai_calls() {
 
     // Providers.
     let providers = block_on(acc.list_ai_providers()).unwrap();
+    assert_eq!(providers.profiles[0].id, "web_logs");
+    assert_eq!(
+        providers.profiles[0].default_mode,
+        AiPermissionMode::ReadOnly
+    );
     assert_eq!(providers.default_provider.as_deref(), Some("claude"));
     assert_eq!(providers.fallback, vec!["gpt".to_string()]);
     assert_eq!(providers.default_mode, Some(AiPermissionMode::Confirm));

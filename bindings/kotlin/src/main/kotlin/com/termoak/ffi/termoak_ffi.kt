@@ -1144,7 +1144,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_accounthandle_remove_vault_member(
     ): Int
+    external fun uniffi_termoak_ffi_checksum_method_accounthandle_retry_ai_task(
+    ): Int
     external fun uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message(
+    ): Int
+    external fun uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message_with(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_accounthandle_server_sftp_home(
     ): Int
@@ -1972,7 +1976,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_termoakcore_reset_sync(
     ): Int
+    external fun uniffi_termoak_ffi_checksum_method_termoakcore_retry_ai_task(
+    ): Int
     external fun uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message(
+    ): Int
+    external fun uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message_with(
     ): Int
     external fun uniffi_termoak_ffi_checksum_method_termoakcore_server_url(
     ): Int
@@ -2301,7 +2309,11 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_termoak_ffi_fn_method_accounthandle_remove_vault_member(`ptr`: Long,`vaultId`: RustBuffer.ByValue,`memberId`: RustBuffer.ByValue,
     ): Long
+    external fun uniffi_termoak_ffi_fn_method_accounthandle_retry_ai_task(`ptr`: Long,`taskId`: RustBuffer.ByValue,`choice`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message(`ptr`: Long,`taskId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message_with(`ptr`: Long,`taskId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`choice`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_termoak_ffi_fn_method_accounthandle_server_sftp_home(`ptr`: Long,`hostId`: RustBuffer.ByValue,
     ): Long
@@ -3245,7 +3257,11 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_termoak_ffi_fn_method_termoakcore_reset_sync(`ptr`: Long,
     ): Long
+    external fun uniffi_termoak_ffi_fn_method_termoakcore_retry_ai_task(`ptr`: Long,`taskId`: RustBuffer.ByValue,`choice`: RustBuffer.ByValue,
+    ): Long
     external fun uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message(`ptr`: Long,`taskId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
+    ): Long
+    external fun uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message_with(`ptr`: Long,`taskId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`choice`: RustBuffer.ByValue,
     ): Long
     external fun uniffi_termoak_ffi_fn_method_termoakcore_server_url(`ptr`: Long,
     ): Long
@@ -4006,7 +4022,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_accounthandle_remove_vault_member() and 0xFFFF) != 10520) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_termoak_ffi_checksum_method_accounthandle_retry_ai_task() and 0xFFFF) != 15435) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message() and 0xFFFF) != 10490) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message_with() and 0xFFFF) != 50528) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_accounthandle_server_sftp_home() and 0xFFFF) != 39105) {
@@ -5248,7 +5270,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_reset_sync() and 0xFFFF) != 13192) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_retry_ai_task() and 0xFFFF) != 8243) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message() and 0xFFFF) != 19745) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message_with() and 0xFFFF) != 1240) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_termoak_ffi_checksum_method_termoakcore_server_url() and 0xFFFF) != 19016) {
@@ -6275,7 +6303,11 @@ public interface AccountHandleInterface {
     
     suspend fun `removeVaultMember`(`vaultId`: kotlin.String, `memberId`: kotlin.String)
     
+    suspend fun `retryAiTask`(`taskId`: kotlin.String, `choice`: AiChoice): AiTask
+    
     suspend fun `sendAiMessage`(`taskId`: kotlin.String, `text`: kotlin.String): AiTask
+    
+    suspend fun `sendAiMessageWith`(`taskId`: kotlin.String, `text`: kotlin.String, `choice`: AiChoice): AiTask
     
     suspend fun `serverSftpHome`(`hostId`: kotlin.String): kotlin.String
     
@@ -7907,6 +7939,29 @@ open class AccountHandle: Disposable, AutoCloseable, AccountHandleInterface
     
     @Throws(TermoakException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `retryAiTask`(`taskId`: kotlin.String, `choice`: AiChoice) : AiTask {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_termoak_ffi_fn_method_accounthandle_retry_ai_task(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`taskId`),
+        FfiConverterTypeAiChoice.lower(`choice`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_termoak_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAiTask.lift(it) },
+        // Error FFI converter
+        TermoakException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(TermoakException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendAiMessage`(`taskId`: kotlin.String, `text`: kotlin.String) : AiTask {
         return uniffiRustCallAsync(
         callWithHandle { uniffiHandle ->
@@ -7915,6 +7970,30 @@ open class AccountHandle: Disposable, AutoCloseable, AccountHandleInterface
                 
         FfiConverterString.lower(`taskId`),
         FfiConverterString.lower(`text`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_termoak_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAiTask.lift(it) },
+        // Error FFI converter
+        TermoakException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(TermoakException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendAiMessageWith`(`taskId`: kotlin.String, `text`: kotlin.String, `choice`: AiChoice) : AiTask {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message_with(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`taskId`),
+        FfiConverterString.lower(`text`),
+        FfiConverterTypeAiChoice.lower(`choice`),
             )
         },
         { future, callback, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -20385,9 +20464,20 @@ public interface TermoakCoreInterface {
     suspend fun `resetSync`()
     
     /**
+     * Throws away the last answer of a task that is not running and asks
+     * for it again, with another AI if one is chosen (servers from 0.8).
+     */
+    suspend fun `retryAiTask`(`taskId`: kotlin.String, `choice`: AiChoice): AiTask
+    
+    /**
      * Continues a task's conversation.
      */
     suspend fun `sendAiMessage`(`taskId`: kotlin.String, `text`: kotlin.String): AiTask
+    
+    /**
+     * Continues a task's conversation with another AI, from this message on.
+     */
+    suspend fun `sendAiMessageWith`(`taskId`: kotlin.String, `text`: kotlin.String, `choice`: AiChoice): AiTask
     
     /**
      * URL of the current account's server (if signed in).
@@ -25179,6 +25269,33 @@ open class TermoakCore: Disposable, AutoCloseable, TermoakCoreInterface
 
     
     /**
+     * Throws away the last answer of a task that is not running and asks
+     * for it again, with another AI if one is chosen (servers from 0.8).
+     */
+    @Throws(TermoakException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `retryAiTask`(`taskId`: kotlin.String, `choice`: AiChoice) : AiTask {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_termoak_ffi_fn_method_termoakcore_retry_ai_task(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`taskId`),
+        FfiConverterTypeAiChoice.lower(`choice`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_termoak_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAiTask.lift(it) },
+        // Error FFI converter
+        TermoakException.ErrorHandler,
+    )
+    }
+
+    
+    /**
      * Continues a task's conversation.
      */
     @Throws(TermoakException::class)
@@ -25191,6 +25308,33 @@ open class TermoakCore: Disposable, AutoCloseable, TermoakCoreInterface
                 
         FfiConverterString.lower(`taskId`),
         FfiConverterString.lower(`text`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_termoak_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAiTask.lift(it) },
+        // Error FFI converter
+        TermoakException.ErrorHandler,
+    )
+    }
+
+    
+    /**
+     * Continues a task's conversation with another AI, from this message on.
+     */
+    @Throws(TermoakException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendAiMessageWith`(`taskId`: kotlin.String, `text`: kotlin.String, `choice`: AiChoice) : AiTask {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message_with(
+                uniffiHandle,
+                
+        FfiConverterString.lower(`taskId`),
+        FfiConverterString.lower(`text`),
+        FfiConverterTypeAiChoice.lower(`choice`),
             )
         },
         { future, callback, continuation -> UniffiLib.ffi_termoak_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -28705,6 +28849,52 @@ public object FfiConverterTypeAiAssistContext: FfiConverterRustBuffer<AiAssistCo
 
 
 /**
+ * Another AI for a message or a retry of a conversation (servers from 0.8:
+ * `features.ai_v2` of `/api/v1/info`). A field left out keeps what the
+ * conversation uses and an empty one goes back to the default.
+ */
+data class AiChoice (
+    /**
+     * `provider` or `provider::model`.
+     */
+    var `provider`: kotlin.String? = null 
+    , 
+    var `effort`: kotlin.String? = null 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAiChoice: FfiConverterRustBuffer<AiChoice> {
+    override fun read(buf: ByteBuffer): AiChoice {
+        return AiChoice(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AiChoice) = (
+            FfiConverterOptionalString.allocationSize(value.`provider`) +
+            FfiConverterOptionalString.allocationSize(value.`effort`)
+    )
+
+    override fun write(value: AiChoice, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`provider`, buf)
+            FfiConverterOptionalString.write(value.`effort`, buf)
+    }
+}
+
+
+
+/**
  * A command suggested by the quick assistant.
  */
 data class AiCommandSuggestion (
@@ -29229,6 +29419,73 @@ public object FfiConverterTypeAiMemory: FfiConverterRustBuffer<AiMemory> {
 
 
 /**
+ * A routine job for the AI, with its instructions and permissions.
+ */
+data class AiProfile (
+    /**
+     * What `AiTaskRequest::profile` takes, stable to translate the texts
+     * (`security_audit`, `web_logs`, `docker_diag`, `disk_cleanup`,
+     * `systemd_debug`).
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * Its texts in English, for the ones the app does not know.
+     */
+    var `label`: kotlin.String
+    , 
+    var `description`: kotlin.String
+    , 
+    /**
+     * What to write in an empty box when it is chosen.
+     */
+    var `starterPrompt`: kotlin.String
+    , 
+    var `defaultMode`: AiPermissionMode
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAiProfile: FfiConverterRustBuffer<AiProfile> {
+    override fun read(buf: ByteBuffer): AiProfile {
+        return AiProfile(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeAiPermissionMode.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AiProfile) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterString.allocationSize(value.`starterPrompt`) +
+            FfiConverterTypeAiPermissionMode.allocationSize(value.`defaultMode`)
+    )
+
+    override fun write(value: AiProfile, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterString.write(value.`starterPrompt`, buf)
+            FfiConverterTypeAiPermissionMode.write(value.`defaultMode`, buf)
+    }
+}
+
+
+
+/**
  * An AI provider of the server.
  */
 data class AiProvider (
@@ -29367,6 +29624,11 @@ data class AiProviders (
     var `defaultMode`: AiPermissionMode?
     , 
     var `providers`: List<AiProvider>
+    , 
+    /**
+     * Routine jobs to start a conversation with (servers from 0.8).
+     */
+    var `profiles`: List<AiProfile> = listOf() 
     
 ){
     
@@ -29387,6 +29649,7 @@ public object FfiConverterTypeAiProviders: FfiConverterRustBuffer<AiProviders> {
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalTypeAiPermissionMode.read(buf),
             FfiConverterSequenceTypeAiProvider.read(buf),
+            FfiConverterSequenceTypeAiProfile.read(buf),
         )
     }
 
@@ -29394,7 +29657,8 @@ public object FfiConverterTypeAiProviders: FfiConverterRustBuffer<AiProviders> {
             FfiConverterOptionalString.allocationSize(value.`defaultProvider`) +
             FfiConverterSequenceString.allocationSize(value.`fallback`) +
             FfiConverterOptionalTypeAiPermissionMode.allocationSize(value.`defaultMode`) +
-            FfiConverterSequenceTypeAiProvider.allocationSize(value.`providers`)
+            FfiConverterSequenceTypeAiProvider.allocationSize(value.`providers`) +
+            FfiConverterSequenceTypeAiProfile.allocationSize(value.`profiles`)
     )
 
     override fun write(value: AiProviders, buf: ByteBuffer) {
@@ -29402,6 +29666,7 @@ public object FfiConverterTypeAiProviders: FfiConverterRustBuffer<AiProviders> {
             FfiConverterSequenceString.write(value.`fallback`, buf)
             FfiConverterOptionalTypeAiPermissionMode.write(value.`defaultMode`, buf)
             FfiConverterSequenceTypeAiProvider.write(value.`providers`, buf)
+            FfiConverterSequenceTypeAiProfile.write(value.`profiles`, buf)
     }
 }
 
@@ -29605,6 +29870,11 @@ data class AiTask (
     var `groupId`: kotlin.String? = null 
     , 
     var `tag`: kotlin.String? = null 
+    , 
+    /**
+     * Reasoning effort it was given (`None`: the provider's default).
+     */
+    var `effort`: kotlin.String? = null 
     
 ){
     
@@ -29645,6 +29915,7 @@ public object FfiConverterTypeAiTask: FfiConverterRustBuffer<AiTask> {
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -29672,7 +29943,8 @@ public object FfiConverterTypeAiTask: FfiConverterRustBuffer<AiTask> {
             FfiConverterBoolean.allocationSize(value.`fanOut`) +
             FfiConverterBoolean.allocationSize(value.`planFirst`) +
             FfiConverterOptionalString.allocationSize(value.`groupId`) +
-            FfiConverterOptionalString.allocationSize(value.`tag`)
+            FfiConverterOptionalString.allocationSize(value.`tag`) +
+            FfiConverterOptionalString.allocationSize(value.`effort`)
     )
 
     override fun write(value: AiTask, buf: ByteBuffer) {
@@ -29700,6 +29972,7 @@ public object FfiConverterTypeAiTask: FfiConverterRustBuffer<AiTask> {
             FfiConverterBoolean.write(value.`planFirst`, buf)
             FfiConverterOptionalString.write(value.`groupId`, buf)
             FfiConverterOptionalString.write(value.`tag`, buf)
+            FfiConverterOptionalString.write(value.`effort`, buf)
     }
 }
 
@@ -29786,7 +30059,8 @@ data class AiTaskRequest (
     var `sessionId`: kotlin.String? = null 
     , 
     /**
-     * Reasoning effort (`low`, `medium`, `high`), if the provider supports it.
+     * Reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`), if the
+     * provider supports it.
      */
     var `effort`: kotlin.String? = null 
     , 
@@ -29812,6 +30086,12 @@ data class AiTaskRequest (
      * parent; see `AiTask::hosts`) instead of one that goes through them.
      */
     var `fanOut`: kotlin.Boolean = false 
+    , 
+    /**
+     * Profile it works with (an id of `AiProviders::profiles`; servers from
+     * 0.8).
+     */
+    var `profile`: kotlin.String? = null 
     
 ){
     
@@ -29839,6 +30119,7 @@ public object FfiConverterTypeAiTaskRequest: FfiConverterRustBuffer<AiTaskReques
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -29853,7 +30134,8 @@ public object FfiConverterTypeAiTaskRequest: FfiConverterRustBuffer<AiTaskReques
             FfiConverterBoolean.allocationSize(value.`planFirst`) +
             FfiConverterOptionalString.allocationSize(value.`groupId`) +
             FfiConverterOptionalString.allocationSize(value.`tag`) +
-            FfiConverterBoolean.allocationSize(value.`fanOut`)
+            FfiConverterBoolean.allocationSize(value.`fanOut`) +
+            FfiConverterOptionalString.allocationSize(value.`profile`)
     )
 
     override fun write(value: AiTaskRequest, buf: ByteBuffer) {
@@ -29868,6 +30150,7 @@ public object FfiConverterTypeAiTaskRequest: FfiConverterRustBuffer<AiTaskReques
             FfiConverterOptionalString.write(value.`groupId`, buf)
             FfiConverterOptionalString.write(value.`tag`, buf)
             FfiConverterBoolean.write(value.`fanOut`, buf)
+            FfiConverterOptionalString.write(value.`profile`, buf)
     }
 }
 
@@ -41535,7 +41818,12 @@ enum class KeyType {
     RSA4096,
     ECDSA_P256,
     ECDSA_P384,
-    ECDSA_P521;
+    ECDSA_P521,
+    /**
+     * Post-quantum hybrid (ML-DSA-44 + Ed25519), since 0.8: only for servers
+     * with a very recent OpenSSH.
+     */
+    ML_DSA44_ED25519;
 
     
 
@@ -47531,6 +47819,34 @@ public object FfiConverterSequenceTypeAiMemory: FfiConverterRustBuffer<List<AiMe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeAiMemory.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAiProfile: FfiConverterRustBuffer<List<AiProfile>> {
+    override fun read(buf: ByteBuffer): List<AiProfile> {
+        val len = buf.getInt()
+        return List<AiProfile>(len) {
+            FfiConverterTypeAiProfile.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AiProfile>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAiProfile.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AiProfile>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAiProfile.write(it, buf)
         }
     }
 }

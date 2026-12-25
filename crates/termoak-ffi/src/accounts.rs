@@ -981,6 +981,23 @@ impl AccountHandle {
         self.core.send_ai_message(task_id, text).await
     }
 
+    pub async fn send_ai_message_with(
+        &self,
+        task_id: String,
+        text: String,
+        choice: crate::server::AiChoice,
+    ) -> Result<crate::server::AiTask> {
+        self.core.send_ai_message_with(task_id, text, choice).await
+    }
+
+    pub async fn retry_ai_task(
+        &self,
+        task_id: String,
+        choice: crate::server::AiChoice,
+    ) -> Result<crate::server::AiTask> {
+        self.core.retry_ai_task(task_id, choice).await
+    }
+
     pub async fn cancel_ai_task(&self, task_id: String) -> Result<()> {
         self.core.cancel_ai_task(task_id).await
     }

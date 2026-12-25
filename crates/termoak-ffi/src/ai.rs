@@ -322,6 +322,24 @@ pub struct AiProviders {
     /// Default permission mode of new tasks.
     pub default_mode: Option<crate::server::AiPermissionMode>,
     pub providers: Vec<AiProvider>,
+    /// Routine jobs to start a conversation with (servers from 0.8).
+    #[uniffi(default)]
+    pub profiles: Vec<AiProfile>,
+}
+
+/// A routine job for the AI, with its instructions and permissions.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AiProfile {
+    /// What `AiTaskRequest::profile` takes, stable to translate the texts
+    /// (`security_audit`, `web_logs`, `docker_diag`, `disk_cleanup`,
+    /// `systemd_debug`).
+    pub id: String,
+    /// Its texts in English, for the ones the app does not know.
+    pub label: String,
+    pub description: String,
+    /// What to write in an empty box when it is chosen.
+    pub starter_prompt: String,
+    pub default_mode: crate::server::AiPermissionMode,
 }
 
 impl AiProviders {
@@ -359,6 +377,22 @@ impl AiProviders {
                             reason_code: opt_str(&p["reason_code"]),
                             accepts_own_key: p["accepts_own_key"].as_bool().unwrap_or(false),
                             uses_own_key: p["uses_own_key"].as_bool().unwrap_or(false),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            profiles: v["profiles"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|p| AiProfile {
+                            id: str_of(&p["id"]),
+                            label: str_of(&p["label"]),
+                            description: str_of(&p["description"]),
+                            starter_prompt: str_of(&p["starter_prompt"]),
+                            default_mode: crate::server::AiPermissionMode::parse(
+                                p["default_mode"].as_str().unwrap_or(""),
+                            ),
                         })
                         .collect()
                 })

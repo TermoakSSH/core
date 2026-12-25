@@ -717,9 +717,19 @@ uint64_t uniffi_termoak_ffi_fn_method_accounthandle_refresh_info(uint64_t ptr
 uint64_t uniffi_termoak_ffi_fn_method_accounthandle_remove_vault_member(uint64_t ptr, RustBuffer vault_id, RustBuffer member_id
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_RETRY_AI_TASK
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_RETRY_AI_TASK
+uint64_t uniffi_termoak_ffi_fn_method_accounthandle_retry_ai_task(uint64_t ptr, RustBuffer task_id, RustBuffer choice
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE
 uint64_t uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message(uint64_t ptr, RustBuffer task_id, RustBuffer text
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE_WITH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE_WITH
+uint64_t uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message_with(uint64_t ptr, RustBuffer task_id, RustBuffer text, RustBuffer choice
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_ACCOUNTHANDLE_SERVER_SFTP_HOME
@@ -3079,9 +3089,19 @@ uint64_t uniffi_termoak_ffi_fn_method_termoakcore_resend_code(uint64_t ptr, Rust
 uint64_t uniffi_termoak_ffi_fn_method_termoakcore_reset_sync(uint64_t ptr
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_RETRY_AI_TASK
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_RETRY_AI_TASK
+uint64_t uniffi_termoak_ffi_fn_method_termoakcore_retry_ai_task(uint64_t ptr, RustBuffer task_id, RustBuffer choice
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_SEND_AI_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_SEND_AI_MESSAGE
 uint64_t uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message(uint64_t ptr, RustBuffer task_id, RustBuffer text
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_SEND_AI_MESSAGE_WITH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_SEND_AI_MESSAGE_WITH
+uint64_t uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message_with(uint64_t ptr, RustBuffer task_id, RustBuffer text, RustBuffer choice
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_FN_METHOD_TERMOAKCORE_SERVER_URL
@@ -4777,9 +4797,21 @@ uint16_t uniffi_termoak_ffi_checksum_method_accounthandle_remove_vault_member(vo
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_ACCOUNTHANDLE_RETRY_AI_TASK
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_ACCOUNTHANDLE_RETRY_AI_TASK
+uint16_t uniffi_termoak_ffi_checksum_method_accounthandle_retry_ai_task(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE
 uint16_t uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE_WITH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_ACCOUNTHANDLE_SEND_AI_MESSAGE_WITH
+uint16_t uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message_with(void
     
 );
 #endif
@@ -7261,9 +7293,21 @@ uint16_t uniffi_termoak_ffi_checksum_method_termoakcore_reset_sync(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMOAKCORE_RETRY_AI_TASK
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMOAKCORE_RETRY_AI_TASK
+uint16_t uniffi_termoak_ffi_checksum_method_termoakcore_retry_ai_task(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMOAKCORE_SEND_AI_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMOAKCORE_SEND_AI_MESSAGE
 uint16_t uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMOAKCORE_SEND_AI_MESSAGE_WITH
+#define UNIFFI_FFIDEF_UNIFFI_TERMOAK_FFI_CHECKSUM_METHOD_TERMOAKCORE_SEND_AI_MESSAGE_WITH
+uint16_t uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message_with(void
     
 );
 #endif

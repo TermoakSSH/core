@@ -830,7 +830,11 @@ public protocol AccountHandleProtocol: AnyObject, Sendable {
     
     func removeVaultMember(vaultId: String, memberId: String) async throws 
     
+    func retryAiTask(taskId: String, choice: AiChoice) async throws  -> AiTask
+    
     func sendAiMessage(taskId: String, text: String) async throws  -> AiTask
+    
+    func sendAiMessageWith(taskId: String, text: String, choice: AiChoice) async throws  -> AiTask
     
     func serverSftpHome(hostId: String) async throws  -> String
     
@@ -2038,12 +2042,44 @@ open func removeVaultMember(vaultId: String, memberId: String)async throws   {
         )
 }
     
+open func retryAiTask(taskId: String, choice: AiChoice)async throws  -> AiTask  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_termoak_ffi_fn_method_accounthandle_retry_ai_task(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(taskId),FfiConverterTypeAiChoice_lower(choice)
+                )
+            },
+            pollFunc: ffi_termoak_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_termoak_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_termoak_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAiTask_lift,
+            errorHandler: FfiConverterTypeTermoakError_lift
+        )
+}
+    
 open func sendAiMessage(taskId: String, text: String)async throws  -> AiTask  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message(
                         self.uniffiCloneHandle(),FfiConverterString.lower(taskId),FfiConverterString.lower(text)
+                )
+            },
+            pollFunc: ffi_termoak_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_termoak_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_termoak_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAiTask_lift,
+            errorHandler: FfiConverterTypeTermoakError_lift
+        )
+}
+    
+open func sendAiMessageWith(taskId: String, text: String, choice: AiChoice)async throws  -> AiTask  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_termoak_ffi_fn_method_accounthandle_send_ai_message_with(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(taskId),FfiConverterString.lower(text),FfiConverterTypeAiChoice_lower(choice)
                 )
             },
             pollFunc: ffi_termoak_ffi_rust_future_poll_rust_buffer,
@@ -10706,9 +10742,20 @@ public protocol TermoakCoreProtocol: AnyObject, Sendable {
     func resetSync() async throws 
     
     /**
+     * Throws away the last answer of a task that is not running and asks
+     * for it again, with another AI if one is chosen (servers from 0.8).
+     */
+    func retryAiTask(taskId: String, choice: AiChoice) async throws  -> AiTask
+    
+    /**
      * Continues a task's conversation.
      */
     func sendAiMessage(taskId: String, text: String) async throws  -> AiTask
+    
+    /**
+     * Continues a task's conversation with another AI, from this message on.
+     */
+    func sendAiMessageWith(taskId: String, text: String, choice: AiChoice) async throws  -> AiTask
     
     /**
      * URL of the current account's server (if signed in).
@@ -14307,6 +14354,26 @@ open func resetSync()async throws   {
 }
     
     /**
+     * Throws away the last answer of a task that is not running and asks
+     * for it again, with another AI if one is chosen (servers from 0.8).
+     */
+open func retryAiTask(taskId: String, choice: AiChoice)async throws  -> AiTask  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_termoak_ffi_fn_method_termoakcore_retry_ai_task(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(taskId),FfiConverterTypeAiChoice_lower(choice)
+                )
+            },
+            pollFunc: ffi_termoak_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_termoak_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_termoak_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAiTask_lift,
+            errorHandler: FfiConverterTypeTermoakError_lift
+        )
+}
+    
+    /**
      * Continues a task's conversation.
      */
 open func sendAiMessage(taskId: String, text: String)async throws  -> AiTask  {
@@ -14315,6 +14382,25 @@ open func sendAiMessage(taskId: String, text: String)async throws  -> AiTask  {
             rustFutureFunc: {
                 uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message(
                         self.uniffiCloneHandle(),FfiConverterString.lower(taskId),FfiConverterString.lower(text)
+                )
+            },
+            pollFunc: ffi_termoak_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_termoak_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_termoak_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAiTask_lift,
+            errorHandler: FfiConverterTypeTermoakError_lift
+        )
+}
+    
+    /**
+     * Continues a task's conversation with another AI, from this message on.
+     */
+open func sendAiMessageWith(taskId: String, text: String, choice: AiChoice)async throws  -> AiTask  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_termoak_ffi_fn_method_termoakcore_send_ai_message_with(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(taskId),FfiConverterString.lower(text),FfiConverterTypeAiChoice_lower(choice)
                 )
             },
             pollFunc: ffi_termoak_ffi_rust_future_poll_rust_buffer,
@@ -17272,6 +17358,71 @@ public func FfiConverterTypeAiAssistContext_lower(_ value: AiAssistContext) -> R
 
 
 /**
+ * Another AI for a message or a retry of a conversation (servers from 0.8:
+ * `features.ai_v2` of `/api/v1/info`). A field left out keeps what the
+ * conversation uses and an empty one goes back to the default.
+ */
+public struct AiChoice: Equatable, Hashable {
+    /**
+     * `provider` or `provider::model`.
+     */
+    public var provider: String?
+    public var effort: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `provider` or `provider::model`.
+         */provider: String? = nil, effort: String? = nil) {
+        self.provider = provider
+        self.effort = effort
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AiChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAiChoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AiChoice {
+        return
+            try AiChoice(
+                provider: FfiConverterOptionString.read(from: &buf), 
+                effort: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AiChoice, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.provider, into: &buf)
+        FfiConverterOptionString.write(value.effort, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAiChoice_lift(_ buf: RustBuffer) throws -> AiChoice {
+    return try FfiConverterTypeAiChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAiChoice_lower(_ value: AiChoice) -> RustBuffer {
+    return FfiConverterTypeAiChoice.lower(value)
+}
+
+
+/**
  * A command suggested by the quick assistant.
  */
 public struct AiCommandSuggestion: Equatable, Hashable {
@@ -17975,6 +18126,97 @@ public func FfiConverterTypeAiMemory_lower(_ value: AiMemory) -> RustBuffer {
 
 
 /**
+ * A routine job for the AI, with its instructions and permissions.
+ */
+public struct AiProfile: Equatable, Hashable {
+    /**
+     * What `AiTaskRequest::profile` takes, stable to translate the texts
+     * (`security_audit`, `web_logs`, `docker_diag`, `disk_cleanup`,
+     * `systemd_debug`).
+     */
+    public var id: String
+    /**
+     * Its texts in English, for the ones the app does not know.
+     */
+    public var label: String
+    public var description: String
+    /**
+     * What to write in an empty box when it is chosen.
+     */
+    public var starterPrompt: String
+    public var defaultMode: AiPermissionMode
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What `AiTaskRequest::profile` takes, stable to translate the texts
+         * (`security_audit`, `web_logs`, `docker_diag`, `disk_cleanup`,
+         * `systemd_debug`).
+         */id: String, 
+        /**
+         * Its texts in English, for the ones the app does not know.
+         */label: String, description: String, 
+        /**
+         * What to write in an empty box when it is chosen.
+         */starterPrompt: String, defaultMode: AiPermissionMode) {
+        self.id = id
+        self.label = label
+        self.description = description
+        self.starterPrompt = starterPrompt
+        self.defaultMode = defaultMode
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AiProfile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAiProfile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AiProfile {
+        return
+            try AiProfile(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                starterPrompt: FfiConverterString.read(from: &buf), 
+                defaultMode: FfiConverterTypeAiPermissionMode.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AiProfile, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterString.write(value.starterPrompt, into: &buf)
+        FfiConverterTypeAiPermissionMode.write(value.defaultMode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAiProfile_lift(_ buf: RustBuffer) throws -> AiProfile {
+    return try FfiConverterTypeAiProfile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAiProfile_lower(_ value: AiProfile) -> RustBuffer {
+    return FfiConverterTypeAiProfile.lower(value)
+}
+
+
+/**
  * An AI provider of the server.
  */
 public struct AiProvider: Equatable, Hashable {
@@ -18144,6 +18386,10 @@ public struct AiProviders: Equatable, Hashable {
      */
     public var defaultMode: AiPermissionMode?
     public var providers: [AiProvider]
+    /**
+     * Routine jobs to start a conversation with (servers from 0.8).
+     */
+    public var profiles: [AiProfile]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -18156,11 +18402,15 @@ public struct AiProviders: Equatable, Hashable {
          */fallback: [String], 
         /**
          * Default permission mode of new tasks.
-         */defaultMode: AiPermissionMode?, providers: [AiProvider]) {
+         */defaultMode: AiPermissionMode?, providers: [AiProvider], 
+        /**
+         * Routine jobs to start a conversation with (servers from 0.8).
+         */profiles: [AiProfile] = []) {
         self.defaultProvider = defaultProvider
         self.fallback = fallback
         self.defaultMode = defaultMode
         self.providers = providers
+        self.profiles = profiles
     }
 
     
@@ -18182,7 +18432,8 @@ public struct FfiConverterTypeAiProviders: FfiConverterRustBuffer {
                 defaultProvider: FfiConverterOptionString.read(from: &buf), 
                 fallback: FfiConverterSequenceString.read(from: &buf), 
                 defaultMode: FfiConverterOptionTypeAiPermissionMode.read(from: &buf), 
-                providers: FfiConverterSequenceTypeAiProvider.read(from: &buf)
+                providers: FfiConverterSequenceTypeAiProvider.read(from: &buf), 
+                profiles: FfiConverterSequenceTypeAiProfile.read(from: &buf)
         )
     }
 
@@ -18191,6 +18442,7 @@ public struct FfiConverterTypeAiProviders: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.fallback, into: &buf)
         FfiConverterOptionTypeAiPermissionMode.write(value.defaultMode, into: &buf)
         FfiConverterSequenceTypeAiProvider.write(value.providers, into: &buf)
+        FfiConverterSequenceTypeAiProfile.write(value.profiles, into: &buf)
     }
 }
 
@@ -18436,6 +18688,10 @@ public struct AiTask: Equatable, Hashable {
     public var planFirst: Bool
     public var groupId: String?
     public var tag: String?
+    /**
+     * Reasoning effort it was given (`None`: the provider's default).
+     */
+    public var effort: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -18467,7 +18723,10 @@ public struct AiTask: Equatable, Hashable {
          */parentId: String? = nil, 
         /**
          * One conversation per host (see `hosts`).
-         */fanOut: Bool = false, planFirst: Bool = false, groupId: String? = nil, tag: String? = nil) {
+         */fanOut: Bool = false, planFirst: Bool = false, groupId: String? = nil, tag: String? = nil, 
+        /**
+         * Reasoning effort it was given (`None`: the provider's default).
+         */effort: String? = nil) {
         self.id = id
         self.title = title
         self.prompt = prompt
@@ -18492,6 +18751,7 @@ public struct AiTask: Equatable, Hashable {
         self.planFirst = planFirst
         self.groupId = groupId
         self.tag = tag
+        self.effort = effort
     }
 
     
@@ -18533,7 +18793,8 @@ public struct FfiConverterTypeAiTask: FfiConverterRustBuffer {
                 fanOut: FfiConverterBool.read(from: &buf), 
                 planFirst: FfiConverterBool.read(from: &buf), 
                 groupId: FfiConverterOptionString.read(from: &buf), 
-                tag: FfiConverterOptionString.read(from: &buf)
+                tag: FfiConverterOptionString.read(from: &buf), 
+                effort: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -18562,6 +18823,7 @@ public struct FfiConverterTypeAiTask: FfiConverterRustBuffer {
         FfiConverterBool.write(value.planFirst, into: &buf)
         FfiConverterOptionString.write(value.groupId, into: &buf)
         FfiConverterOptionString.write(value.tag, into: &buf)
+        FfiConverterOptionString.write(value.effort, into: &buf)
     }
 }
 
@@ -18674,7 +18936,8 @@ public struct AiTaskRequest: Equatable, Hashable {
      */
     public var sessionId: String?
     /**
-     * Reasoning effort (`low`, `medium`, `high`), if the provider supports it.
+     * Reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`), if the
+     * provider supports it.
      */
     public var effort: String?
     /**
@@ -18696,6 +18959,11 @@ public struct AiTaskRequest: Equatable, Hashable {
      * parent; see `AiTask::hosts`) instead of one that goes through them.
      */
     public var fanOut: Bool
+    /**
+     * Profile it works with (an id of `AiProviders::profiles`; servers from
+     * 0.8).
+     */
+    public var profile: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -18716,7 +18984,8 @@ public struct AiTaskRequest: Equatable, Hashable {
          * Server terminal it was started from (context).
          */sessionId: String? = nil, 
         /**
-         * Reasoning effort (`low`, `medium`, `high`), if the provider supports it.
+         * Reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`), if the
+         * provider supports it.
          */effort: String? = nil, 
         /**
          * The model first writes a numbered plan (without tools) that you
@@ -18732,7 +19001,11 @@ public struct AiTaskRequest: Equatable, Hashable {
         /**
          * With several hosts: one conversation per host (the task becomes the
          * parent; see `AiTask::hosts`) instead of one that goes through them.
-         */fanOut: Bool = false) {
+         */fanOut: Bool = false, 
+        /**
+         * Profile it works with (an id of `AiProviders::profiles`; servers from
+         * 0.8).
+         */profile: String? = nil) {
         self.prompt = prompt
         self.title = title
         self.mode = mode
@@ -18744,6 +19017,7 @@ public struct AiTaskRequest: Equatable, Hashable {
         self.groupId = groupId
         self.tag = tag
         self.fanOut = fanOut
+        self.profile = profile
     }
 
     
@@ -18772,7 +19046,8 @@ public struct FfiConverterTypeAiTaskRequest: FfiConverterRustBuffer {
                 planFirst: FfiConverterBool.read(from: &buf), 
                 groupId: FfiConverterOptionString.read(from: &buf), 
                 tag: FfiConverterOptionString.read(from: &buf), 
-                fanOut: FfiConverterBool.read(from: &buf)
+                fanOut: FfiConverterBool.read(from: &buf), 
+                profile: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -18788,6 +19063,7 @@ public struct FfiConverterTypeAiTaskRequest: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.groupId, into: &buf)
         FfiConverterOptionString.write(value.tag, into: &buf)
         FfiConverterBool.write(value.fanOut, into: &buf)
+        FfiConverterOptionString.write(value.profile, into: &buf)
     }
 }
 
@@ -34377,6 +34653,11 @@ public enum KeyType: Equatable, Hashable {
     case ecdsaP256
     case ecdsaP384
     case ecdsaP521
+    /**
+     * Post-quantum hybrid (ML-DSA-44 + Ed25519), since 0.8: only for servers
+     * with a very recent OpenSSH.
+     */
+    case mlDsa44Ed25519
 
 
 
@@ -34412,6 +34693,8 @@ public struct FfiConverterTypeKeyType: FfiConverterRustBuffer {
         
         case 7: return .ecdsaP521
         
+        case 8: return .mlDsa44Ed25519
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -34446,6 +34729,10 @@ public struct FfiConverterTypeKeyType: FfiConverterRustBuffer {
         
         case .ecdsaP521:
             writeInt(&buf, Int32(7))
+        
+        
+        case .mlDsa44Ed25519:
+            writeInt(&buf, Int32(8))
         
         }
     }
@@ -40150,6 +40437,31 @@ fileprivate struct FfiConverterSequenceTypeAiMemory: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAiProfile: FfiConverterRustBuffer {
+    typealias SwiftType = [AiProfile]
+
+    public static func write(_ value: [AiProfile], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAiProfile.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AiProfile] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AiProfile]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAiProfile.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAiProvider: FfiConverterRustBuffer {
     typealias SwiftType = [AiProvider]
 
@@ -43028,7 +43340,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_accounthandle_remove_vault_member() != 10520) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_termoak_ffi_checksum_method_accounthandle_retry_ai_task() != 15435) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message() != 10490) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_termoak_ffi_checksum_method_accounthandle_send_ai_message_with() != 50528) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_accounthandle_server_sftp_home() != 39105) {
@@ -44270,7 +44588,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_termoak_ffi_checksum_method_termoakcore_reset_sync() != 13192) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_termoak_ffi_checksum_method_termoakcore_retry_ai_task() != 8243) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message() != 19745) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_termoak_ffi_checksum_method_termoakcore_send_ai_message_with() != 1240) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_termoak_ffi_checksum_method_termoakcore_server_url() != 19016) {
